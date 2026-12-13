@@ -26,7 +26,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, Status
         pin: { [unowned self] in model.pin($0); updatePanel() },
         unpin: { [unowned self] in model.unpin($0); updatePanel() },
         turnOffHere: { [unowned self] in turnOffInCurrentApp() },
-        openWindow: { [unowned self] in openWindow() }
+        openWindow: { [unowned self] in openWindow() },
+        dismiss: { [unowned self] in
+            model.dismiss()
+            updatePanel()
+        },
+        onContentHeightChanged: { [unowned self] in self.panelResize() }
     ))
     private lazy var window = FolderWindowController { [unowned self] in
         FolderWindowView(model: model, allow: { [unowned self] in allowAccessibility() }, addFavorite: { [unowned self] in pinFolder() }, appName: LiveFolderSystem.appName)
@@ -41,6 +46,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, Status
             guard let dialog = watcher.dialog else { return .failed(.dialogGone) }
             return await Jumper.jump(to: path, home: NSHomeDirectory(), typing: preferences.typesPaths, with: LiveDialog(dialog))
         }
+        // Any jump first gives the keyboard back to the dialog app, in case the search field had it.
+        model.yieldKeyboard = { [unowned self] in self.panel.releaseKeyboard() }
         watcher.onChange = { [weak self] dialog in self?.dialogChanged(dialog) }
         hotkey.onPress = { [weak self] backwards in
             guard let self else { return }
@@ -84,12 +91,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, Status
         updatePanel()
     }
 
+    private func panelResize() {
+        panel.resize()
+    }
+
     private func updatePanel() {
         if model.showsPanel, let dialog = watcher.dialog {
             panel.show(beside: dialog.frame)
-            hotkey.register()
         } else {
             panel.hide()
+        }
+        // The shortcut stays live while a dialog is open, even with the panel put away, so Escape
+        // is not a one-way door.
+        if model.offersPanel {
+            hotkey.register()
+        } else {
             hotkey.unregister()
         }
     }

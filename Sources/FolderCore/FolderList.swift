@@ -96,6 +96,48 @@ public struct FolderList: Equatable, Sendable {
         return FolderList(finder: finderEntries, favorites: favoriteEntries, recents: recentEntries)
     }
 
+    /// Every favorite, recent and used folder as search candidates, beyond the panel's display
+    /// limits. A folder in more than one list appears once, keeping its favorite pin, recency
+    /// position and usage score. Favorites that are gone are kept (marked unavailable) so you can
+    /// still unpin them; other folders that aren't usable are dropped.
+    public static func searchCandidates(
+        favorites: [String], recents: [String], context: PathContext, checker: any FolderChecking,
+        usage: FolderUsage = FolderUsage(), now: Date = Date()
+    ) -> [SearchCandidate] {
+        let favoritePaths = favorites.compactMap(Paths.normalize)
+        let recentPaths = recents.compactMap(Paths.normalize)
+        var rank: [String: (favorite: Int?, recency: Int?)] = [:]
+        for (index, path) in recentPaths.enumerated() where rank[path] == nil {
+            rank[path] = (nil, index)
+        }
+        for (index, path) in favoritePaths.enumerated() {
+            let recency = rank[path]?.recency
+            rank[path] = (index, recency)
+        }
+        // Folders known only from usage (e.g. imported from zoxide) join the pool too, ordered by
+        // their frecent score so the most-used ones come first.
+        let usedPaths = usage.paths.sorted { usage.score($0, at: now) > usage.score($1, at: now) }
+        for path in usedPaths where rank[path] == nil { rank[path] = (nil, nil) }
+
+        var result: [SearchCandidate] = []
+        for path in favoritePaths + recentPaths + usedPaths {
+            guard let positions = rank[path] else { continue }
+            rank[path] = nil  // each folder once
+            let available = availability(of: path, context: context, checker: checker)
+            let isFavorite = positions.favorite != nil
+            guard isFavorite || available.canJump else { continue }
+            let entry = FolderEntry(
+                path: path, source: isFavorite ? .favorite : .recent,
+                info: context.describe(path), availability: available, isOpenInFinder: false
+            )
+            result.append(SearchCandidate(
+                entry: entry, recency: positions.recency, favoriteRank: positions.favorite,
+                usageScore: usage.score(path, at: now)
+            ))
+        }
+        return result
+    }
+
     /// Whether a dialog can go to a folder, checking a local disk but never a network one.
     public static func availability(of path: String, context: PathContext, checker: any FolderChecking) -> Availability {
         if Paths.isOffLimits(path, home: context.home) { return .offLimits }

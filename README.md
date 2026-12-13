@@ -52,9 +52,11 @@ If it saves you some clicking, [starring the repo](https://github.com/stanczykwy
 
 - **Folders open in Finder,** front window first, beside every Open and Save dialog.
 - **Favorites** you pin from the panel, the menu or a folder picker. They follow a folder if you rename or move it.
-- **Recent folders:** ones you jumped to, and the one open in Finder when a dialog appeared. Turn it off and the list is cleared.
+- **Recent folders:** ones you jumped to, and the folders open in Finder when a dialog appeared. Turn it off and the list is cleared.
+- **Frecency search:** the search box finds folders you've actually used, ranking by how often and how recently — like the `z` shell command. It starts from the folders zoxide already knows about (one-time import from `~/.right-folder-folders.txt`, which you can regenerate with `zoxide query --list | sed 's/^ *[0-9.]* //' > ~/.right-folder-folders.txt`) and keeps learning from then on. No manual pinning needed.
 - **One click** sends the dialog there, the same way you'd do it with ⇧⌘G.
 - **⌃⌥J steps through the folders,** and ⌃⌥⇧J goes back. The shortcut only exists while a dialog is open, so it never gets in the way.
+- **Find a folder by typing a few letters** in the panel's search box. The cursor is already there when the panel appears, so you can type straight away. It searches favorites, recent folders and the folders you've used (a `z`-style frecency ranking), and returns the keyboard to the dialog before it jumps. Escape puts the panel away and gives the dialog its keyboard back; ⌃⌥J brings it back.
 - **Works in any app** that uses the standard macOS Open and Save dialogs, as sheets or windows.
 - **iCloud Drive, external drives and network shares,** named the way Finder names them. A drive that isn't plugged in, or a server you're not connected to, shows as not connected instead of making the dialog wait.
 - **Turn it off in any app** from the panel's ··· menu, or pause it everywhere from the menu bar.
@@ -96,6 +98,7 @@ open "build/Right Folder.app"
 |---|---|
 | Send a dialog to a folder | Click the folder in the panel beside it |
 | Step through the folders | ⌃⌥J, or ⌃⌥⇧J to go back |
+| Find a folder by name | Type a few letters (e.g. `lab`) — the panel's search box has the cursor as soon as it appears. ↑/↓ pick a match, Return jumps, Escape puts the panel away. |
 | Pin a folder | Click the pin beside it in the panel, or Menu → Pin a Folder… |
 | Pin the folder open in Finder | Menu → Pin “…” from Finder |
 | Reorder or remove favorites | Menu → Open Right Folder… |
@@ -110,8 +113,9 @@ The panel lists up to eight folders open in Finder, your favorites, and eight re
 
 Right Folder is built so it *can't* misuse what it sees, not just so it promises not to.
 
-- **Folder paths only.** It knows the names of folders: the one each Finder window shows, your favorites and your recent ones. It checks a folder exists without looking inside it, and never opens a file.
-- **Never reads what you type.** It has no keyboard monitor. The ⌃⌥J shortcut is registered with macOS only while a dialog is open, and macOS tells it only that the shortcut was pressed.
+- **Folder paths only.** It knows the names of folders: the ones each Finder window shows, your favorites, your recent ones and the folders it has learned you use. It checks a folder exists without looking inside it. The one file it ever reads is `~/.right-folder-folders.txt`, an optional list of folder paths you create to seed the search from zoxide; it reads that file once on first run and never opens any other file.
+- **One-time zoxide import, your choice.** If `~/.right-folder-folders.txt` exists, Right Folder reads it once at first launch to learn the folders you already visit, then marks it done. Delete that file before first launch to skip it, or turn off "Remember Recent Folders" so nothing is learned or kept. The file holds only paths, one per line — no scores, no timings, no other data.
+- **Never listens to your typing.** It has no keyboard monitor or global key listener. The ⌃⌥J shortcut is registered with macOS only while a dialog is open, and macOS tells it only that the shortcut was pressed. The only text field that receives your keys is Right Folder's own search box, and only while its panel is up with the cursor in it; Escape, or any jump, hands the keyboard back to the dialog.
 - **Doesn't read your windows.** From the app showing a dialog it reads only which window is in front and whether it's an Open or Save dialog, from the window's role and identifier. Never its title or text. The one field it reads is the Go to Folder field it just filled in.
 - **Keys go only where they're meant to.** When you pick a folder, it sends ⇧⌘G, the folder's path and Return to the app showing the dialog and no other, and only after checking that dialog is still in front. Return is only sent to the Go to Folder field it opened inside that dialog. If it can't be sure that's where the keyboard is, it stops, so it won't click Save for you.
 - **No internet access.** It never connects to anything. CI checks the source and the built app of every build for that, and for everything above.

@@ -94,13 +94,13 @@ enum Gallery {
     static func model(
         trusted: Bool = true, finder: [String] = finder, favorites: [String] = favorites, recents: [String] = recents,
         dialog: FolderModel.Dialog? = inkpad, system: FakeSystem = FakeSystem(), preferences: Preferences = testPreferences(),
-        jumps: RecordedJumps = RecordedJumps()
+        jumps: RecordedJumps = RecordedJumps(), seedText: String? = nil
     ) -> FolderModel {
         var stored = Favorites()
         for path in favorites { stored.add(Favorite(path: path, bookmark: Data(path.utf8))) }
         preferences.favorites = stored
         preferences.recents = RecentFolders(paths: recents)
-        let model = FolderModel(preferences: preferences, finder: FakeFinder(finder), system: system, isTrusted: { trusted })
+        let model = FolderModel(preferences: preferences, finder: FakeFinder(finder), system: system, isTrusted: { trusted }, readUsageSeed: { seedText })
         model.jumper = { await jumps.jump($0) }
         if let dialog { model.dialogOpened(dialog) }
         return model

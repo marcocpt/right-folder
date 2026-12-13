@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Right Folder · 搜索功能使用指南</title>
+<style>
+  :root{
+    --bg:#0d1117; --panel:#161b22; --panel2:#1c2230; --line:#2a3341;
+    --ink:#e6edf3; --muted:#9aa7b6; --blue:#58a6ff; --blue-dim:#1f6feb;
+    --green:#3fb950; --amber:#d29922; --red:#f85149; --radius:14px;
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{
+    margin:0; background:var(--bg); color:var(--ink);
+    font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Segoe UI","Helvetica Neue",Arial,sans-serif;
+    line-height:1.7; -webkit-font-smoothing:antialiased;
+  }
+  a{color:var(--blue); text-decoration:none}
+  .wrap{max-width:940px; margin:0 auto; padding:0 22px}
+
+  /* Hero */
+  header.hero{
+    padding:60px 0 34px; text-align:center;
+    background:radial-gradient(1000px 320px at 50% -40%, rgba(31,111,235,.35), transparent 70%);
+    border-bottom:1px solid var(--line);
+  }
+  .logo{width:88px; height:88px; border-radius:20px; box-shadow:0 12px 30px rgba(0,0,0,.5); display:block; margin:0 auto 18px}
+  h1{font-size:36px; margin:0 0 10px; letter-spacing:.5px}
+  .sub{color:var(--muted); font-size:17px; margin:0 auto; max-width:660px}
+  .badge{display:inline-block; margin-top:18px; padding:6px 14px; border:1px solid var(--blue-dim); color:var(--blue);
+    border-radius:999px; font-size:13px; background:rgba(31,111,235,.1)}
+
+  /* Sections */
+  section{padding:44px 0 6px}
+  h2{font-size:25px; margin:0 0 6px; display:flex; align-items:center; gap:12px}
+  h2 .n{display:inline-flex; width:32px; height:32px; align-items:center; justify-content:center;
+    background:var(--blue-dim); color:#fff; border-radius:9px; font-size:16px; flex:none}
+  h3{font-size:18px; margin:26px 0 8px}
+  p{margin:8px 0}
+  .lead{color:var(--muted)}
+
+  figure{margin:22px 0; text-align:center}
+  figure img{max-width:100%; border-radius:var(--radius); border:1px solid var(--line);
+    box-shadow:0 16px 40px rgba(0,0,0,.45); display:block; margin:0 auto}
+  figcaption{color:var(--muted); font-size:13px; margin-top:10px}
+
+  .cards{display:grid; grid-template-columns:repeat(auto-fit,minmax(240px,1fr)); gap:14px; margin-top:20px}
+  .card{background:var(--panel); border:1px solid var(--line); border-radius:var(--radius); padding:18px 20px}
+  .card h4{margin:0 0 6px; font-size:16px}
+  .card p{margin:0; color:var(--muted); font-size:14px}
+
+  .steps{counter-reset:s; margin-top:22px; display:grid; gap:16px}
+  .step{background:var(--panel); border:1px solid var(--line); border-left:3px solid var(--blue);
+    border-radius:12px; padding:18px 20px 18px 66px; position:relative}
+  .step::before{counter-increment:s; content:counter(s); position:absolute; left:18px; top:18px;
+    width:32px; height:32px; border-radius:50%; background:var(--blue-dim); color:#fff;
+    display:flex; align-items:center; justify-content:center; font-weight:700}
+  .step h4{margin:0 0 4px; font-size:17px}
+  .step p{margin:0; color:var(--muted); font-size:14.5px}
+
+  kbd{display:inline-block; padding:2px 9px; border:1px solid var(--line); border-bottom-width:2px;
+    border-radius:6px; background:var(--panel2); font-family:"SF Mono",ui-monospace,Menlo,monospace;
+    font-size:13px; color:var(--ink); margin:0 2px}
+
+  table{border-collapse:collapse; width:100%; margin:18px 0; font-size:14.5px; background:var(--panel);
+    border:1px solid var(--line); border-radius:12px; overflow:hidden}
+  th,td{padding:12px 16px; text-align:left; border-bottom:1px solid var(--line)}
+  th{background:var(--panel2); color:var(--muted); font-weight:600; font-size:13px; letter-spacing:.3px}
+  tr:last-child td{border-bottom:none}
+  td:first-child{color:var(--blue); font-family:"SF Mono",ui-monospace,Menlo,monospace}
+
+  .callout{border-radius:12px; padding:16px 20px; margin:18px 0; border:1px solid; font-size:14.5px}
+  .callout.warn{background:rgba(210,153,34,.1); border-color:rgba(210,153,34,.45)}
+  .callout.info{background:rgba(31,111,235,.1); border-color:rgba(31,111,235,.45)}
+  .callout.ok{background:rgba(63,185,80,.1); border-color:rgba(63,185,80,.45)}
+  .callout b{display:block; margin-bottom:4px}
+  .callout.warn b{color:var(--amber)} .callout.info b{color:var(--blue)} .callout.ok b{color:var(--green)}
+
+  details{background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:14px 18px; margin:12px 0}
+  summary{cursor:pointer; font-weight:600; font-size:15.5px}
+  details p{color:var(--muted); font-size:14.5px; margin:10px 0 0}
+
+  .two{display:grid; grid-template-columns:1fr 1fr; gap:20px; align-items:center}
+  @media(max-width:720px){ .two{grid-template-columns:1fr} h1{font-size:28px} }
+
+  .flow{display:flex; flex-wrap:wrap; align-items:center; gap:10px; margin:18px 0; font-size:14px}
+  .flow .box{background:var(--panel2); border:1px solid var(--line); border-radius:10px; padding:10px 14px}
+  .flow .arr{color:var(--blue); font-size:18px}
+
+  footer{margin-top:52px; padding:28px 0 50px; border-top:1px solid var(--line); color:var(--muted); font-size:13px; text-align:center}
+  .toc{display:flex; flex-wrap:wrap; gap:10px; justify-content:center; margin-top:26px}
+  .toc a{background:var(--panel); border:1px solid var(--line); border-radius:999px; padding:7px 15px; font-size:13px; color:var(--muted)}
+  .toc a:hover{border-color:var(--blue); color:var(--blue)}
+</style>
+</head>
+<body>
+
+<header class="hero">
+  <div class="wrap">
+    <img class="logo" src="icon.png" alt="Right Folder 图标">
+    <h1>Right Folder · 搜索功能使用指南</h1>
+    <p class="sub">在任意打开 / 储存对话框旁，输入几个字母，立刻找到收藏和最近用过的文件夹并跳过去——像终端里的 <code>z</code> 命令一样。</p>
+    <div class="toc">
+      <a href="#what">能做什么</a>
+      <a href="#prep">准备工作</a>
+      <a href="#how">怎么使用</a>
+      <a href="#match">匹配规则</a>
+      <a href="#keys">快捷键</a>
+      <a href="#faq">用不了怎么办</a>
+    </div>
+  </div>
+</header>
+
+<div class="wrap">
+
+<section id="what">
+  <h2><span class="n">1</span>它能帮你做什么</h2>
+  <p class="lead">平时存文件，对话框总停在"文稿"这类默认位置。Right Folder 在对话框旁边放一个小面板，列出你的收藏和最近目录；新增的搜索让你不用逐行找，直接打字定位。</p>
+  <figure>
+    <img src="screenshot-search-scene.png" alt="保存对话框与带搜索的 Right Folder 面板">
+    <figcaption>在 Inkpad 的储存对话框里输入 <code>lab</code>，面板立刻筛出"Lab Notes"，点一下或按 Return 就把对话框带过去。</figcaption>
+  </figure>
+  <div class="cards">
+    <div class="card"><h4>按字母找</h4><p>输入 <code>lab</code>、<code>lns</code> 这样的片段，不必记全名，也不必连续。</p></div>
+    <div class="card"><h4>越常用的越靠前</h4><p>最近用过、手动固定的收藏会加权排到前面，和 <code>z</code> 的思路一致。</p></div>
+    <div class="card"><h4>键盘就能完成</h4><p>面板出现即聚焦，输入后 ↑ ↓ 选择、Return 跳转、Esc 收起面板，全程不用离开键盘。</p></div>
+  </div>
+</section>
+
+<section id="prep">
+  <h2><span class="n">2</span>使用前要准备的两件事</h2>
+  <div class="callout warn">
+    <b>这是"完全没反应 / 面板不出现"最常见的原因</b>
+    如果没有先完成下面两步，面板根本不会出现，自然也就没法搜索。请先逐项确认。
+  </div>
+  <div class="steps">
+    <div class="step">
+      <h4>授权辅助功能（Accessibility）</h4>
+      <p>首次打开，或每次更新之后，macOS 会要求重新授权。点应用里的"Allow Accessibility…"，在系统设置里打开 Right Folder 的开关，然后回到应用。</p>
+    </div>
+    <div class="step">
+      <h4>打开一个标准的"打开 / 储存"对话框</h4>
+      <p>在支持 macOS 标准对话框的 App 里按 <kbd>⌘</kbd><kbd>O</kbd> 或 <kbd>⌘</kbd><kbd>S</kbd>。面板只会在对话框出现时显示在它旁边。</p>
+    </div>
+  </div>
+  <figure>
+    <img src="screenshot-access.png" alt="辅助功能授权界面">
+    <figcaption>看到这个窗口时，说明还没授权——按里面按钮去系统设置打开开关即可。</figcaption>
+  </figure>
+</section>
+
+<section id="how">
+  <h2><span class="n">3</span>怎么用搜索</h2>
+  <div class="callout info">
+    <b>关键：面板一出现，光标就在搜索框里</b>
+    对话框弹出、面板出现的那一刻，键盘就已经交给面板顶部的放大镜输入框了，<strong>直接打字即可</strong>。按 <kbd>Esc</kbd> 把面板收起来并把键盘还给对话框，想再打开就按 <kbd>⌃</kbd><kbd>⌥</kbd><kbd>J</kbd>。
+  </div>
+  <div class="steps">
+    <div class="step">
+      <h4>直接打字</h4>
+      <p>对话框出现后，面板顶部写着"Find a folder…"的输入框已经有光标，不用点，直接打。</p>
+    </div>
+    <div class="step">
+      <h4>输入几个字母</h4>
+      <p>比如输入 <code>lab</code>。面板会即时变成"Matches"列表，按匹配度和使用频率排序，最多显示 6 条。</p>
+    </div>
+    <div class="step">
+      <h4>选中并跳转</h4>
+      <p>用鼠标点某一条，或按 <kbd>↑</kbd> <kbd>↓</kbd> 高亮后按 <kbd>Return</kbd>。面板会把键盘交还给对话框，然后像手动按 <kbd>⇧</kbd><kbd>⌘</kbd><kbd>G</kbd> 一样把对话框带到你选的文件夹。</p>
+    </div>
+  </div>
+  <div class="two">
+    <figure>
+      <img src="screenshot-search.png" alt="搜索面板特写">
+      <figcaption>面板特写：搜索框 + 排序后的匹配结果，第一项高亮。</figcaption>
+    </figure>
+    <div>
+      <h3>搜索时发生了什么</h3>
+      <div class="flow">
+        <span class="box">面板出现<br>光标已在框内</span>
+        <span class="arr">→</span>
+        <span class="box">输入字母<br>即时过滤</span>
+        <span class="arr">→</span>
+        <span class="box">↑↓ / 点击<br>选中</span>
+        <span class="arr">→</span>
+        <span class="box">Return<br>对话框跳转</span>
+      </div>
+      <p class="lead">选中后搜索内容会自动清空，面板回到普通列表，方便下一次操作。</p>
+    </div>
+  </div>
+</section>
+
+<section id="match">
+  <h2><span class="n">4</span>匹配和排序规则</h2>
+  <p class="lead">输入的是"线索"，不是完整文件名。规则尽量贴近 <code>z</code> 的直觉：</p>
+  <div class="cards">
+    <div class="card"><h4>子序列匹配</h4><p>字母按顺序出现即可，不必连续。像 <code>lns</code> 也能命中"Lab Notes"。</p></div>
+    <div class="card"><h4>忽略大小写和重音</h4><p><code>cafe</code> 能找到"Café"，大小写随意。</p></div>
+    <div class="card"><h4>名字优先</h4><p>命中文件夹名字比命中其所在位置得分更高；连续命中、词首命中更优先。</p></div>
+    <div class="card"><h4>最近常用加权</h4><p>在"最近"里越靠前、或你手动固定过的收藏，同等条件下排得更靠前。</p></div>
+  </div>
+  <h3>输入示例</h3>
+  <table>
+    <thead><tr><th>你输入</th><th>大致会匹配到</th><th>说明</th></tr></thead>
+    <tbody>
+      <tr><td>lab</td><td>Lab Notes（实验室笔记）</td><td>名字命中，连续，排最前</td></tr>
+      <tr><td>lns</td><td>Lab Notes</td><td>字母按顺序的子序列</td></tr>
+      <tr><td>read</td><td>Reading</td><td>收藏目录命中</td></tr>
+      <tr><td>imag</td><td>imaging</td><td>网络共享目录下的文件夹</td></tr>
+    </tbody>
+  </table>
+  <div class="callout info">
+    <b>搜索范围</b>
+    搜的是"收藏 + 最近 + 你实际用过的目录"——不含 Finder 里临时打开的窗口列表本身，也不读取任何文件夹里的内容。用得越多、越近的目录排得越前，这就是 <code>z</code> 的 frecent 思路。
+  </div>
+
+  <h3>数据是从哪来的？</h3>
+  <p class="lead">不用你一条条手动添加。分三个来源，自动汇到一起：</p>
+  <table>
+    <thead><tr><th>来源</th><th>怎么进来的</th><th>要不要手动</th></tr></thead>
+    <tbody>
+      <tr><td>首次导入</td><td>第一次启动时读一次 <code>~/.right-folder-folders.txt</code>，把你在 zoxide 里已经常去的目录搬进来（只读一次）</td><td>不用，文件已为你生成</td></tr>
+      <tr><td>Finder 窗口</td><td>每次打开对话框时，把当时 Finder 开着的目录都记一笔</td><td>不用，自动</td></tr>
+      <tr><td>成功跳转</td><td>每次面板真的把对话框带过去，目标目录记一笔</td><td>不用，自动</td></tr>
+      <tr><td>收藏</td><td>你在面板或菜单里固定的目录，始终额外加权</td><td>可选，重要的才固定</td></tr>
+    </tbody>
+  </table>
+  <div class="callout warn">
+    <b>想重新导入 / 换一批目录？</b>
+    种子文件只读一次，之后改它不会生效。要重新来过：关掉菜单里的"Remember Recent Folders"（会清空已学数据），重新生成文件后再打开。生成命令：<br>
+    <code>zoxide query --list | sed 's/^ *[0-9.]* //' &gt; ~/.right-folder-folders.txt</code>
+  </div>
+</section>
+
+<section id="keys">
+  <h2><span class="n">5</span>键盘速查</h2>
+  <table>
+    <thead><tr><th>操作</th><th>按键</th><th>作用</th></tr></thead>
+    <tbody>
+      <tr><td>呼出面板</td><td><kbd>⌘</kbd><kbd>O</kbd> / <kbd>⌘</kbd><kbd>S</kbd></td><td>打开标准对话框，面板自动出现</td></tr>
+      <tr><td>聚焦搜索框</td><td>面板出现即自动聚焦</td><td>光标已在搜索框，可直接打字</td></tr>
+      <tr><td>选择结果</td><td><kbd>↑</kbd> <kbd>↓</kbd></td><td>在匹配列表里上下移动高亮</td></tr>
+      <tr><td>跳转到选中项</td><td><kbd>Return</kbd></td><td>把对话框带到选中的文件夹</td></tr>
+      <tr><td>收起面板</td><td><kbd>Esc</kbd></td><td>收起面板并把键盘还给对话框</td></tr>
+      <tr><td>召回面板</td><td><kbd>⌃</kbd><kbd>⌥</kbd><kbd>J</kbd></td><td>收起后再叫回来，同时跳到下一个文件夹</td></tr>
+      <tr><td>逐步切换文件夹</td><td><kbd>⌃</kbd><kbd>⌥</kbd><kbd>J</kbd></td><td>不用搜索时，按顺序跳到下一个</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="faq">
+  <h2><span class="n">6</span>用不了？按这个清单排查</h2>
+  <p class="lead">如果觉得"完全不能用"，绝大多数是下面几种情况，按顺序核对：</p>
+
+  <details open>
+    <summary>面板根本没出现在对话框旁边</summary>
+    <p>先确认辅助功能已授权（见第 2 节）。再确认你用的是 macOS 标准打开/储存对话框；自定义文件浏览器的 App 不会显示面板。最后看菜单栏图标：暂停状态下也不会显示，可从菜单重新打开"Show Folders Beside Dialogs"。</p>
+  </details>
+
+  <details open>
+    <summary>搜索框在，但打字没反应</summary>
+    <p>面板出现时搜索框就该有光标，直接打字就行。如果按键还是进了对话框，通常是你先点过对话框、或按过 <kbd>Esc</kbd> 把面板收起来了：点一下面板里的输入框，或按 <kbd>⌃</kbd><kbd>⌥</kbd><kbd>J</kbd> 把它叫回来。</p>
+  </details>
+
+  <details>
+    <summary>输入了，但没有匹配结果</summary>
+    <p>搜索覆盖收藏、最近和你用过的目录（首次会从 zoxide 导入一批）。试着减少字母（如 <code>lab</code> 而不是 <code>labno</code>），若某个目录从没用过也没固定过，它就不在库里。提示语"Try fewer letters"就是这个意思。</p>
+  </details>
+
+  <details>
+    <summary>按 Return 后对话框没跳过去</summary>
+    <p>面板会显示一条英文提示说明原因，例如"This dialog didn't open Go to Folder…"。这时可在对话框里自己按一次 <kbd>⇧</kbd><kbd>⌘</kbd><kbd>G</kbd> 确认该 App 支持。出于安全，只有确认对话框在前台、且 Go to Folder 字段确实拿到键盘时才会发送 Return，否则主动停下，避免误触"储存"。</p>
+  </details>
+
+  <details>
+    <summary>刚更新完就不行了</summary>
+    <p>macOS 把辅助功能权限绑定到每一个具体构建。更新或重新打包后需要重新授权一次：应用会弹出授权窗口，按里面按钮去系统设置重新打开开关即可。</p>
+  </details>
+
+  <div class="callout ok">
+    <b>隐私不变</b>
+    搜索文字只留在 Right Folder 自己的搜索框里，不会被发给对话框、不联网、不读取文件夹内容。它没有任何全局键盘监听——唯一的输入来源是你主动点进去的那个输入框。
+  </div>
+</section>
+
+<footer>
+  <p>Right Folder · 图文使用指南　·　搜索功能当前为测试版本（feature/fuzzy-folder-search 分支）</p>
+  <p>如果按上面的步骤仍然不行，请把具体现象（哪一步、什么提示）反馈回来，便于定位。</p>
+</footer>
+
+</div>
+</body>
+</html>

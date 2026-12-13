@@ -2,6 +2,118 @@ import AppKit
 import FolderCore
 import SwiftUI
 
+/// The search field as an AppKit view. A SwiftUI TextField can't be used here: the panel refuses
+/// to be key until the field is focused, so the field must make the panel keyable on mouse-down,
+/// before it takes the keyboard. It also handles Return, ↑/↓ and Escape locally — no event tap.
+struct SearchInputField: NSViewRepresentable {
+    var text: Binding<String>
+    var onSubmit: @MainActor () -> Void
+    var move: @MainActor (Int) -> Void
+    var escape: @MainActor () -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    func makeNSView(context: Context) -> Field {
+        let field = Field()
+        field.placeholderString = "Find a folder…"
+        field.isBordered = false
+        field.drawsBackground = false
+        field.font = .systemFont(ofSize: NSFont.systemFontSize)
+        field.delegate = context.coordinator
+        field.keyPressed = { key in context.coordinator.key(key) }
+        field.editingChanged = { value in context.coordinator.edit(value) }
+        return field
+    }
+
+    func updateNSView(_ field: Field, context: Context) {
+        let coordinator = context.coordinator
+        coordinator.parent = self
+        // The model is what the panel lists, and it follows the field through textDidChange. Only
+        // write back when the model changed on its own (a new dialog cleared the search, say):
+        // writing stringValue while the field is being edited resets the field editor and selects
+        // everything, so the next keystroke would replace what was typed.
+        let value = text.wrappedValue
+        guard value != coordinator.reported else { return }
+        coordinator.reported = value
+        if let editor = field.currentEditor() as? NSTextView {
+            editor.string = value
+            editor.setSelectedRange(NSRange(location: (value as NSString).length, length: 0))
+        } else if field.stringValue != value {
+            field.stringValue = value
+        }
+    }
+
+    @MainActor
+    final class Coordinator: NSObject, NSTextFieldDelegate {
+        var parent: SearchInputField
+        /// The last text the field handed to the model, so a model change can be told from an echo.
+        var reported = ""
+        init(_ parent: SearchInputField) { self.parent = parent }
+        func edit(_ value: String) {
+            reported = value
+            parent.text.wrappedValue = value
+        }
+        func key(_ key: Key) {
+            switch key {
+            case .enter: parent.onSubmit()
+            case .up: parent.move(-1)
+            case .down: parent.move(1)
+            case .escape: parent.escape()
+            }
+        }
+
+        /// While editing, AppKit sends command keys to the field editor, not the field's keyDown.
+        /// Handling them here is what makes Return / arrows / Escape work reliably for typing.
+        func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
+            let command: Key?
+            switch commandSelector {
+            case #selector(NSResponder.insertNewline(_:)): command = .enter
+            case #selector(NSResponder.moveUp(_:)): command = .up
+            case #selector(NSResponder.moveDown(_:)): command = .down
+            case #selector(NSResponder.cancelOperation(_:)): command = .escape
+            default: command = nil
+            }
+            guard let command else { return false }
+            if command == .escape { control.stringValue = ""; edit("") }
+            key(command)
+            return true
+        }
+    }
+
+    enum Key { case enter, up, down, escape }
+
+    final class Field: NSTextField {
+        var keyPressed: ((Key) -> Void)?
+        var editingChanged: ((String) -> Void)?
+
+        // A click in this field is what should make the panel key; a click on a folder row must not.
+        override var needsPanelToBecomeKey: Bool { true }
+
+        override func keyDown(with event: NSEvent) {
+            let key: Key?
+            switch event.keyCode {
+            case 36, 76: key = .enter
+            case 126: key = .up
+            case 125: key = .down
+            case 53: key = .escape
+            default: key = nil
+            }
+            if let key {
+                if key == .escape { stringValue = ""; editingChanged?("") }
+                keyPressed?(key)
+                return
+            }
+            super.keyDown(with: event)
+        }
+
+        override func textDidChange(_ notification: Notification) {
+            super.textDidChange(notification)
+            // While editing, the field editor holds the text; the cell's value can lag a keystroke.
+            editingChanged?((currentEditor() as? NSTextView)?.string ?? stringValue)
+        }
+    }
+}
+
 /// The panel beside a dialog: the folders it can go to, a click each.
 struct JumpView: View {
     @ObservedObject var model: FolderModel
@@ -10,6 +122,10 @@ struct JumpView: View {
     var unpin: @MainActor (String) -> Void = { _ in }
     var turnOffHere: @MainActor () -> Void = {}
     var openWindow: @MainActor () -> Void = {}
+    /// Escape: put the panel away and give the dialog its keyboard back.
+    var dismiss: @MainActor () -> Void = {}
+    /// Told when the panel's own content changes height, so it can be resized in place.
+    var onContentHeightChanged: @MainActor () -> Void = {}
     /// Your accent color in the app; a fixed blue in the screenshots.
     var tint = Color.accentColor
 
@@ -18,7 +134,10 @@ struct JumpView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             header
-            if model.list.isEmpty {
+            searchBar
+            if model.searchActive {
+                searchResults
+            } else if model.list.isEmpty {
                 empty
             } else {
                 ScrollView {
@@ -47,6 +166,7 @@ struct JumpView: View {
         .background(.regularMaterial)
         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(.separator, lineWidth: 0.5))
+        .applyContentHeightChange(onQuery: model.searchText, resultCount: model.searchResults.count, action: onContentHeightChanged)
     }
 
     private var header: some View {
@@ -72,6 +192,113 @@ struct JumpView: View {
         .padding(.horizontal, 12)
         .padding(.top, 10)
         .padding(.bottom, 6)
+    }
+
+    private var searchBar: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "magnifyingglass")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            searchField
+            if model.searchActive {
+                Button {
+                    model.setSearch("")
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+                .help("Clear search")
+                .accessibilityLabel("Clear search")
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .background(Color.primary.opacity(0.04))
+    }
+
+    private var searchField: some View {
+        SearchInputField(
+            text: Binding(get: { model.searchText }, set: { model.setSearch($0) }),
+            onSubmit: { Task { await model.chooseSearchResult() } },
+            move: { model.moveSearchSelection(by: $0) },
+            escape: { dismiss() }
+        )
+        .frame(height: 22)
+        .accessibilityLabel("Find a folder")
+    }
+
+    private var searchResults: some View {
+        Group {
+            if model.searchResults.isEmpty {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("No matching folders")
+                        .font(.callout.weight(.medium))
+                    Text("Try fewer letters. Searches favorites and recent folders.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 10)
+            } else {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Matches")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal, 6)
+                            .padding(.top, 6)
+                        ForEach(Array(model.searchResults.enumerated()), id: \.element.path) { index, hit in
+                            searchRow(hit, selected: index == model.searchSelection)
+                        }
+                    }
+                    .padding(.horizontal, 6)
+                    .padding(.bottom, 6)
+                }
+            }
+        }
+    }
+
+    private func searchRow(_ hit: SearchHit, selected: Bool) -> some View {
+        let entry = hit.entry
+        let enabled = entry.availability.canJump && model.jumping == nil
+        return HStack(spacing: 8) {
+            Button {
+                Task { await model.chooseSearchResult(path: entry.path) }
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: Self.symbol(entry.info.place))
+                        .font(.system(size: 15))
+                        .foregroundStyle(entry.availability.canJump ? tint : Color.secondary)
+                        .frame(width: 20)
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(Describe.safe(entry.info.name, limit: 40))
+                            .font(.callout)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                        Text(entry.availability == .network ? Describe.safe(entry.info.location, limit: 60) : Describe.availability(entry.availability) ?? Describe.safe(entry.info.location, limit: 60))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.head)
+                    }
+                    Spacer(minLength: 0)
+                    if model.jumping == entry.path {
+                        ProgressView().controlSize(.small)
+                    }
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(!enabled)
+            .help(Describe.safe(Paths.abbreviate(entry.path, home: NSHomeDirectory()), limit: 300))
+        }
+        .padding(.horizontal, 6)
+        .padding(.vertical, 4)
+        .background(selected && enabled ? tint.opacity(0.16) : Color.clear)
+        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+        .opacity(entry.availability.canJump ? 1 : 0.55)
     }
 
     private var empty: some View {
@@ -183,11 +410,50 @@ struct JumpView: View {
     }
 }
 
-/// A panel that never takes focus, so the dialog keeps the keyboard and clicking a folder doesn't
-/// bring Right Folder to the front.
+/// The panel beside a dialog. It is always keyable, but `becomesKeyOnlyIfNeeded` means a click on
+/// a folder row leaves the dialog in charge — the panel only takes the keyboard when it appears or
+/// when you click its text field. Keeping this fixed (rather than flipping canBecomeKey) is what
+/// makes searching work every time, not just the first.
 final class JumpWindow: NSPanel {
-    override var canBecomeKey: Bool { false }
+    /// Escape with the keyboard on the panel but not in the text field — after a click on a row,
+    /// say — still closes it. While the field is editing, its delegate handles Escape first.
+    var escape: (() -> Void)?
+
+    override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
+
+    override func keyDown(with event: NSEvent) {
+        if event.keyCode == 53, let escape {
+            escape()
+            return
+        }
+        super.keyDown(with: event)
+    }
+}
+
+/// Fires the resize callback when what the panel shows changes height. Split out to bridge the
+/// macOS 13 and 14 `onChange` signatures without repeating the body.
+struct ContentHeightChange: ViewModifier {
+    let query: String
+    let resultCount: Int
+    let action: @MainActor () -> Void
+    func body(content: Content) -> some View {
+        if #available(macOS 14, *) {
+            content
+                .onChange(of: query) { _, _ in action() }
+                .onChange(of: resultCount) { _, _ in action() }
+        } else {
+            content
+                .onChange(of: query) { _ in action() }
+                .onChange(of: resultCount) { _ in action() }
+        }
+    }
+}
+
+extension View {
+    func applyContentHeightChange(onQuery: String, resultCount: Int, action: @escaping @MainActor () -> Void) -> some View {
+        modifier(ContentHeightChange(query: onQuery, resultCount: resultCount, action: action))
+    }
 }
 
 /// Takes clicks without needing to be focused first.
@@ -199,12 +465,17 @@ final class ClickThroughHostingView<Content: View>: NSHostingView<Content> {
 final class JumpPanelController {
     private let panel: JumpWindow
     private let host: ClickThroughHostingView<JumpView>
+    /// The last dialog frame, in Accessibility coordinates, used to keep resize from drifting.
+    private var anchor: CGRect?
 
     static let maxHeight: CGFloat = 520
+    /// Even with one folder, give the panel room to be useful while searching.
+    static let minHeight: CGFloat = 240
 
     init(view: JumpView) {
         host = ClickThroughHostingView(rootView: view)
         panel = JumpWindow(contentRect: NSRect(x: 0, y: 0, width: JumpView.width, height: 200), styleMask: [.nonactivatingPanel, .borderless], backing: .buffered, defer: true)
+        panel.becomesKeyOnlyIfNeeded = true
         panel.isFloatingPanel = true
         // Above dialogs, which sit at the modal panel level, and below menus.
         panel.level = NSWindow.Level(rawValue: NSWindow.Level.modalPanel.rawValue + 1)
@@ -215,24 +486,83 @@ final class JumpPanelController {
         panel.hasShadow = true
         panel.isReleasedWhenClosed = false
         panel.contentView = host
+        panel.escape = { assumeMainActor { view.dismiss() } }
     }
 
     var isVisible: Bool { panel.isVisible }
 
+    /// Whether the search field holds the cursor, so typing goes to the panel rather than the
+    /// dialog. True from the moment the panel appears.
+    var isEditingSearch: Bool {
+        guard let field = searchField(in: host), let editor = panel.firstResponder as? NSTextView else { return false }
+        return editor.delegate === field
+    }
+
+    /// Gives the keyboard back to the dialog before a jump sends any keys. Ordering the panel out
+    /// is what reliably makes it stop being key: makeFirstResponder(nil) alone can leave the key
+    /// window on the panel, and hiding the whole app caused search focus to fail after the first
+    /// use. Jumper still re-checks the dialog is in front and the Go to Folder field has the
+    /// keyboard before Return, so a failure here cannot click Save in the wrong place.
+    func releaseKeyboard() {
+        guard panel.isKeyWindow else { return }
+        panel.makeFirstResponder(nil)
+        panel.orderOut(nil)
+    }
+
     /// Shows the panel beside a dialog whose frame is in Accessibility's coordinates.
     func show(beside dialog: CGRect?) {
-        host.layoutSubtreeIfNeeded()
-        let size = CGSize(width: JumpView.width, height: min(host.fittingSize.height, Self.maxHeight))
         guard let main = NSScreen.screens.first else { return }
         let mainHeight = main.frame.height
         let screens = NSScreen.screens.map { Placement.flip($0.visibleFrame, mainHeight: mainHeight) }
-        let anchor = dialog ?? Placement.flip(main.visibleFrame, mainHeight: mainHeight).insetBy(dx: 200, dy: 120)
-        let frame = Placement.flip(Placement.frame(beside: anchor, size: size, screens: screens), mainHeight: mainHeight)
+        let resolved = dialog ?? Placement.flip(main.visibleFrame, mainHeight: mainHeight).insetBy(dx: 200, dy: 120)
+        anchor = resolved
+        let frame = Placement.flip(Placement.frame(beside: resolved, size: measuredSize(), screens: screens), mainHeight: mainHeight)
         panel.setFrame(frame, display: true)
-        if !panel.isVisible { panel.orderFrontRegardless() }
+        if !panel.isVisible {
+            panel.orderFrontRegardless()
+            // The panel arrives with the keyboard already in the search box, so you can type the
+            // moment a dialog opens. Escape or a jump hands it back to the dialog.
+            takeKeyboard()
+        }
+    }
+
+    /// Makes the panel key and puts the cursor in the search field. A nonactivating panel takes the
+    /// keyboard without activating the app, so the dialog stays the frontmost app and the checks
+    /// Jumper makes before typing still hold.
+    private func takeKeyboard() {
+        panel.makeKey()
+        guard let field = searchField(in: host) else { return }
+        panel.makeFirstResponder(field)
+    }
+
+    /// The AppKit field inside the SwiftUI content, found by walking the view tree.
+    private func searchField(in view: NSView) -> SearchInputField.Field? {
+        if let field = view as? SearchInputField.Field { return field }
+        for subview in view.subviews {
+            if let found = searchField(in: subview) { return found }
+        }
+        return nil
+    }
+
+    /// Re-measures and applies a new height in place against the same dialog anchor. Using the
+    /// panel's own frame as an anchor would re-apply Placement's gap and drift it on every resize.
+    func resize() {
+        guard panel.isVisible, let anchor, let main = NSScreen.screens.first else { return }
+        let mainHeight = main.frame.height
+        let screens = NSScreen.screens.map { Placement.flip($0.visibleFrame, mainHeight: mainHeight) }
+        let frame = Placement.flip(Placement.frame(beside: anchor, size: measuredSize(), screens: screens), mainHeight: mainHeight)
+        panel.setFrame(frame, display: true)
+    }
+
+    private func measuredSize() -> CGSize {
+        host.layoutSubtreeIfNeeded()
+        let available = NSScreen.screens.first?.visibleFrame.height ?? Self.maxHeight
+        let height = min(max(host.fittingSize.height, Self.minHeight), min(Self.maxHeight, available - 40))
+        return CGSize(width: JumpView.width, height: height)
     }
 
     func hide() {
+        if panel.isKeyWindow { releaseKeyboard() }
         panel.orderOut(nil)
     }
 }
