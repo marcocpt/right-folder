@@ -16,6 +16,7 @@ struct Preferences {
         static let remembersRecents = "remembersRecents"
         static let excludedApps = "excludedApps"
         static let typesPaths = "typesPaths"
+        static let usage = "usage"
         static let favorites = "favorites"
         static let recents = "recents"
     }
@@ -58,6 +59,11 @@ struct Preferences {
     var recents: RecentFolders {
         get { decode(RecentFolders.self, Key.recents) ?? RecentFolders() }
         nonmutating set { encode(newValue, Key.recents) }
+    }
+
+    var usage: FolderUsage {
+        get { decode(FolderUsage.self, Key.usage) ?? FolderUsage() }
+        nonmutating set { encode(newValue, Key.usage) }
     }
 
     private func decode<T: Decodable>(_ type: T.Type, _ key: String) -> T? {
