@@ -125,7 +125,7 @@
   <div class="cards">
     <div class="card"><h4>按字母找</h4><p>输入 <code>lab</code>、<code>lns</code> 这样的片段，不必记全名，也不必连续。</p></div>
     <div class="card"><h4>越常用的越靠前</h4><p>最近用过、手动固定的收藏会加权排到前面，和 <code>z</code> 的思路一致。</p></div>
-    <div class="card"><h4>键盘就能完成</h4><p>输入后 ↑ ↓ 选择、Return 跳转、Esc 清空，全程不用离开键盘。</p></div>
+    <div class="card"><h4>键盘就能完成</h4><p>面板出现即聚焦，输入后 ↑ ↓ 选择、Return 跳转、Esc 收起面板，全程不用离开键盘。</p></div>
   </div>
 </section>
 
@@ -154,13 +154,13 @@
 <section id="how">
   <h2><span class="n">3</span>怎么用搜索</h2>
   <div class="callout info">
-    <b>关键：先点一下搜索框，再打字</b>
-    面板平时特意不抢走对话框的键盘焦点。所以要先<strong>用鼠标点一下面板顶部的放大镜输入框</strong>，让它获得输入焦点，然后才能打字。这是"看着有框却打不进字"的头号原因。
+    <b>关键：面板一出现，光标就在搜索框里</b>
+    对话框弹出、面板出现的那一刻，键盘就已经交给面板顶部的放大镜输入框了，<strong>直接打字即可</strong>。按 <kbd>Esc</kbd> 把面板收起来并把键盘还给对话框，想再打开就按 <kbd>⌃</kbd><kbd>⌥</kbd><kbd>J</kbd>。
   </div>
   <div class="steps">
     <div class="step">
-      <h4>点搜索框</h4>
-      <p>对话框出现后，在旁边的面板里点一下顶部写着"Find a folder…"的输入框。</p>
+      <h4>直接打字</h4>
+      <p>对话框出现后，面板顶部写着"Find a folder…"的输入框已经有光标，不用点，直接打。</p>
     </div>
     <div class="step">
       <h4>输入几个字母</h4>
@@ -179,7 +179,7 @@
     <div>
       <h3>搜索时发生了什么</h3>
       <div class="flow">
-        <span class="box">点搜索框<br>取得焦点</span>
+        <span class="box">面板出现<br>光标已在框内</span>
         <span class="arr">→</span>
         <span class="box">输入字母<br>即时过滤</span>
         <span class="arr">→</span>
@@ -240,10 +240,11 @@
     <thead><tr><th>操作</th><th>按键</th><th>作用</th></tr></thead>
     <tbody>
       <tr><td>呼出面板</td><td><kbd>⌘</kbd><kbd>O</kbd> / <kbd>⌘</kbd><kbd>S</kbd></td><td>打开标准对话框，面板自动出现</td></tr>
-      <tr><td>聚焦搜索框</td><td>鼠标点击输入框</td><td>让搜索框获得键盘焦点</td></tr>
+      <tr><td>聚焦搜索框</td><td>面板出现即自动聚焦</td><td>光标已在搜索框，可直接打字</td></tr>
       <tr><td>选择结果</td><td><kbd>↑</kbd> <kbd>↓</kbd></td><td>在匹配列表里上下移动高亮</td></tr>
       <tr><td>跳转到选中项</td><td><kbd>Return</kbd></td><td>把对话框带到选中的文件夹</td></tr>
-      <tr><td>清空搜索</td><td><kbd>Esc</kbd></td><td>清除输入，回到普通列表</td></tr>
+      <tr><td>收起面板</td><td><kbd>Esc</kbd></td><td>收起面板并把键盘还给对话框</td></tr>
+      <tr><td>召回面板</td><td><kbd>⌃</kbd><kbd>⌥</kbd><kbd>J</kbd></td><td>收起后再叫回来，同时跳到下一个文件夹</td></tr>
       <tr><td>逐步切换文件夹</td><td><kbd>⌃</kbd><kbd>⌥</kbd><kbd>J</kbd></td><td>不用搜索时，按顺序跳到下一个</td></tr>
     </tbody>
   </table>
@@ -260,7 +261,7 @@
 
   <details open>
     <summary>搜索框在，但打字没反应</summary>
-    <p>面板默认不抢焦点。必须<strong>先用鼠标点一下搜索框</strong>再打字。如果只是把鼠标移上去或直接开打，按键仍然给对话框，搜索框收不到。</p>
+    <p>面板出现时搜索框就该有光标，直接打字就行。如果按键还是进了对话框，通常是你先点过对话框、或按过 <kbd>Esc</kbd> 把面板收起来了：点一下面板里的输入框，或按 <kbd>⌃</kbd><kbd>⌥</kbd><kbd>J</kbd> 把它叫回来。</p>
   </details>
 
   <details>

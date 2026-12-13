@@ -54,6 +54,9 @@ final class FolderModel: ObservableObject {
     @Published private(set) var paused: Bool
     @Published private(set) var remembersRecents: Bool
     @Published private(set) var excludedApps: Set<String>
+    /// Set when Escape closes the panel. It stays closed until another dialog opens, or until the
+    /// shortcut asks for the next folder — at that point you've asked for it back.
+    @Published private(set) var dismissed = false
 
     init(preferences: Preferences = Preferences(), finder: any FinderSource = FinderWindows(), system: any FolderSystem = LiveFolderSystem(), isTrusted: @escaping () -> Bool, readUsageSeed: (@MainActor () -> String?)? = nil) {
         self.preferences = preferences
@@ -89,11 +92,15 @@ final class FolderModel: ObservableObject {
         return .showing(dialog.kind, app: dialog.appName)
     }
 
-    /// Whether the panel should be beside the dialog that's open.
-    var showsPanel: Bool {
+    /// Whether a dialog is open that the panel would be offered for. Escape puts the panel away
+    /// without ending this: the shortcut still works, and brings the panel back.
+    var offersPanel: Bool {
         guard trusted, !paused, let dialog else { return false }
         return Dialogs.shouldOffer(appBundleID: dialog.bundleID, ownBundleID: Bundle.main.bundleIdentifier, excluded: excludedApps)
     }
+
+    /// Whether the panel should be beside the dialog that's open.
+    var showsPanel: Bool { offersPanel && !dismissed }
 
     /// The folder in the front Finder window, for pinning from the menu.
     var frontFinderFolder: String? {
@@ -165,6 +172,7 @@ final class FolderModel: ObservableObject {
     func dialogOpened(_ dialog: Dialog) {
         guard dialog != self.dialog else { return }
         self.dialog = dialog
+        dismissed = false
         generation += 1
         cycler.reset()
         message = nil
@@ -185,9 +193,17 @@ final class FolderModel: ObservableObject {
 
     func dialogClosed() {
         dialog = nil
+        dismissed = false
         generation += 1
         message = nil
         cycler.reset()
+        clearSearch()
+    }
+
+    /// Escape in the panel: put it away and give the dialog its keyboard back. The next dialog, or
+    /// the shortcut, brings it back.
+    func dismiss() {
+        dismissed = true
         clearSearch()
     }
 
@@ -234,6 +250,8 @@ final class FolderModel: ObservableObject {
 
     /// The shortcut: on to the next folder, or back with Shift.
     func step(backwards: Bool) async {
+        // Pressing the shortcut after Escape is a request for the panel back, not a no-op.
+        if dismissed { dismissed = false }
         guard showsPanel, jumping == nil, let path = cycler.next(in: list.cycle, backwards: backwards) else { return }
         await jump(to: path)
     }

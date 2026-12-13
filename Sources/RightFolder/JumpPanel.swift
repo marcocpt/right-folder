@@ -26,15 +26,33 @@ struct SearchInputField: NSViewRepresentable {
     }
 
     func updateNSView(_ field: Field, context: Context) {
-        context.coordinator.parent = self
-        if field.stringValue != text.wrappedValue { field.stringValue = text.wrappedValue }
+        let coordinator = context.coordinator
+        coordinator.parent = self
+        // The model is what the panel lists, and it follows the field through textDidChange. Only
+        // write back when the model changed on its own (a new dialog cleared the search, say):
+        // writing stringValue while the field is being edited resets the field editor and selects
+        // everything, so the next keystroke would replace what was typed.
+        let value = text.wrappedValue
+        guard value != coordinator.reported else { return }
+        coordinator.reported = value
+        if let editor = field.currentEditor() as? NSTextView {
+            editor.string = value
+            editor.setSelectedRange(NSRange(location: (value as NSString).length, length: 0))
+        } else if field.stringValue != value {
+            field.stringValue = value
+        }
     }
 
     @MainActor
     final class Coordinator: NSObject, NSTextFieldDelegate {
         var parent: SearchInputField
+        /// The last text the field handed to the model, so a model change can be told from an echo.
+        var reported = ""
         init(_ parent: SearchInputField) { self.parent = parent }
-        func edit(_ value: String) { parent.text.wrappedValue = value }
+        func edit(_ value: String) {
+            reported = value
+            parent.text.wrappedValue = value
+        }
         func key(_ key: Key) {
             switch key {
             case .enter: parent.onSubmit()
@@ -90,7 +108,8 @@ struct SearchInputField: NSViewRepresentable {
 
         override func textDidChange(_ notification: Notification) {
             super.textDidChange(notification)
-            editingChanged?(stringValue)
+            // While editing, the field editor holds the text; the cell's value can lag a keystroke.
+            editingChanged?((currentEditor() as? NSTextView)?.string ?? stringValue)
         }
     }
 }
@@ -103,6 +122,8 @@ struct JumpView: View {
     var unpin: @MainActor (String) -> Void = { _ in }
     var turnOffHere: @MainActor () -> Void = {}
     var openWindow: @MainActor () -> Void = {}
+    /// Escape: put the panel away and give the dialog its keyboard back.
+    var dismiss: @MainActor () -> Void = {}
     /// Told when the panel's own content changes height, so it can be resized in place.
     var onContentHeightChanged: @MainActor () -> Void = {}
     /// Your accent color in the app; a fixed blue in the screenshots.
@@ -201,7 +222,7 @@ struct JumpView: View {
             text: Binding(get: { model.searchText }, set: { model.setSearch($0) }),
             onSubmit: { Task { await model.chooseSearchResult() } },
             move: { model.moveSearchSelection(by: $0) },
-            escape: { model.setSearch("") }
+            escape: { dismiss() }
         )
         .frame(height: 22)
         .accessibilityLabel("Find a folder")
@@ -389,13 +410,25 @@ struct JumpView: View {
     }
 }
 
-/// The panel beside a dialog. It is always keyable, but `becomesKeyOnlyIfNeeded` means AppKit only
-/// actually gives it the keyboard when you click its text field — clicking a folder row leaves the
-/// dialog in charge. Keeping this fixed (rather than flipping canBecomeKey) is what makes searching
-/// work every time, not just the first.
+/// The panel beside a dialog. It is always keyable, but `becomesKeyOnlyIfNeeded` means a click on
+/// a folder row leaves the dialog in charge — the panel only takes the keyboard when it appears or
+/// when you click its text field. Keeping this fixed (rather than flipping canBecomeKey) is what
+/// makes searching work every time, not just the first.
 final class JumpWindow: NSPanel {
+    /// Escape with the keyboard on the panel but not in the text field — after a click on a row,
+    /// say — still closes it. While the field is editing, its delegate handles Escape first.
+    var escape: (() -> Void)?
+
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
+
+    override func keyDown(with event: NSEvent) {
+        if event.keyCode == 53, let escape {
+            escape()
+            return
+        }
+        super.keyDown(with: event)
+    }
 }
 
 /// Fires the resize callback when what the panel shows changes height. Split out to bridge the
@@ -453,9 +486,17 @@ final class JumpPanelController {
         panel.hasShadow = true
         panel.isReleasedWhenClosed = false
         panel.contentView = host
+        panel.escape = { assumeMainActor { view.dismiss() } }
     }
 
     var isVisible: Bool { panel.isVisible }
+
+    /// Whether the search field holds the cursor, so typing goes to the panel rather than the
+    /// dialog. True from the moment the panel appears.
+    var isEditingSearch: Bool {
+        guard let field = searchField(in: host), let editor = panel.firstResponder as? NSTextView else { return false }
+        return editor.delegate === field
+    }
 
     /// Gives the keyboard back to the dialog before a jump sends any keys. Ordering the panel out
     /// is what reliably makes it stop being key: makeFirstResponder(nil) alone can leave the key
@@ -477,7 +518,30 @@ final class JumpPanelController {
         anchor = resolved
         let frame = Placement.flip(Placement.frame(beside: resolved, size: measuredSize(), screens: screens), mainHeight: mainHeight)
         panel.setFrame(frame, display: true)
-        if !panel.isVisible { panel.orderFrontRegardless() }
+        if !panel.isVisible {
+            panel.orderFrontRegardless()
+            // The panel arrives with the keyboard already in the search box, so you can type the
+            // moment a dialog opens. Escape or a jump hands it back to the dialog.
+            takeKeyboard()
+        }
+    }
+
+    /// Makes the panel key and puts the cursor in the search field. A nonactivating panel takes the
+    /// keyboard without activating the app, so the dialog stays the frontmost app and the checks
+    /// Jumper makes before typing still hold.
+    private func takeKeyboard() {
+        panel.makeKey()
+        guard let field = searchField(in: host) else { return }
+        panel.makeFirstResponder(field)
+    }
+
+    /// The AppKit field inside the SwiftUI content, found by walking the view tree.
+    private func searchField(in view: NSView) -> SearchInputField.Field? {
+        if let field = view as? SearchInputField.Field { return field }
+        for subview in view.subviews {
+            if let found = searchField(in: subview) { return found }
+        }
+        return nil
     }
 
     /// Re-measures and applies a new height in place against the same dialog anchor. Using the

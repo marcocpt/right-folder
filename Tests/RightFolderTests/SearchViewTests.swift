@@ -11,8 +11,9 @@ import XCTest
 final class SearchViewTests: XCTestCase {
     func testPanelAlwaysKeyableButOnlyTakesKeyIfNeeded() {
         // The bug was a canBecomeKey that flipped with focus: after the first search it went false
-        // and later clicks could not focus the field. Now it is fixed, and becomesKeyOnlyIfNeeded
-        // keeps folder-row clicks from stealing the keyboard from the dialog.
+        // and later clicks could not focus the field. Now it is fixed. The panel takes the keyboard
+        // once, when it appears (see PanelKeyboardTests); becomesKeyOnlyIfNeeded keeps a click on a
+        // folder row from taking it back from the dialog afterwards.
         let panel = JumpWindow(contentRect: .zero, styleMask: [.nonactivatingPanel, .borderless], backing: .buffered, defer: true)
         XCTAssertTrue(panel.canBecomeKey)
         panel.becomesKeyOnlyIfNeeded = true

@@ -27,6 +27,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, Status
         unpin: { [unowned self] in model.unpin($0); updatePanel() },
         turnOffHere: { [unowned self] in turnOffInCurrentApp() },
         openWindow: { [unowned self] in openWindow() },
+        dismiss: { [unowned self] in
+            model.dismiss()
+            updatePanel()
+        },
         onContentHeightChanged: { [unowned self] in self.panelResize() }
     ))
     private lazy var window = FolderWindowController { [unowned self] in
@@ -94,9 +98,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, Status
     private func updatePanel() {
         if model.showsPanel, let dialog = watcher.dialog {
             panel.show(beside: dialog.frame)
-            hotkey.register()
         } else {
             panel.hide()
+        }
+        // The shortcut stays live while a dialog is open, even with the panel put away, so Escape
+        // is not a one-way door.
+        if model.offersPanel {
+            hotkey.register()
+        } else {
             hotkey.unregister()
         }
     }

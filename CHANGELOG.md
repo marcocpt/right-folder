@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **The search box has the cursor the moment the panel appears.** Typing filters straight away instead of going to the dialog. Escape puts the panel away and gives the dialog its keyboard back; ⌃⌥J brings it back.
+- **Typing keeps what you typed.** Fixes the field being written back from the model mid-edit, which cleared it and left the next keystroke replacing the whole search.
+
 ## 0.1.0 (2026-11-19)
 
 First release.
