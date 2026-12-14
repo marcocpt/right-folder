@@ -1,21 +1,26 @@
-# Changelog
+# 变更记录
 
-## Unreleased
+## 未发布
 
-- **The search box has the cursor the moment the panel appears.** Typing filters straight away instead of going to the dialog. Escape puts the panel away and gives the dialog its keyboard back; ⌃⌥J brings it back.
-- **Typing keeps what you typed.** Fixes the field being written back from the model mid-edit, which cleared it and left the next keystroke replacing the whole search.
+- **⌃A…⌃L 选前九个文件夹。** 用主行按键，一个键对应一行，顺序就是面板列出的顺序，每行右侧印着对应的键。不可跳转的文件夹不占号。
+- **搜索框里可以打路径。** 以 `/` 或 `~` 开头，搜索框就变成路径：边打边列出里面的文件夹，Tab 补全高亮项并进入下一层，⇧Tab 回上一层，Return 跳到该路径——哪怕它不是收藏、也不在最近里。
+- **一屏九行，再多就滚动。** Finder 窗口和最近各放宽到九项，面板高度按九行算，让九个快捷键都有可见的一行。
+- **跳转也写进 zoxide 的历史，** 终端里的 `z` 因此知道你打开文件的地方。没装 zoxide 时面板提示一次、停留片刻，文件夹只留在它自己的历史里。
+- **跳转落地时对话框变了，也照样记账。** 跳进某个文件夹会让 watcher 看到一个它没见过的对话框，原先这会把跳转结果整个丢掉，于是那个文件夹永远学不到。
+- **面板一出现，光标就在搜索框里。** 打字直接过滤，不会再打到对话框里去。Esc 收起面板并把键盘还给对话框，⌃⌥J 再叫回来。
+- **打进去的字不会被吞。** 修掉了编辑期间从模型回写输入框的问题——那会把内容清掉，让下一个按键替换掉整段搜索。
 
-## 0.1.0 (2026-11-19)
+## 0.1.0（2026-11-19）
 
-First release.
+首个版本。
 
-- **A panel beside every Open and Save dialog,** in any app that uses the standard macOS dialogs, as sheets or windows.
-- **Folders open in Finder,** front window first.
-- **Favorites** you pin from the panel, the menu or a folder picker, which follow a folder if it's renamed or moved. Reorder and remove them in the window.
-- **Recent folders:** ones you jumped to and the one open in Finder when a dialog appeared. Off and cleared with one click.
-- **One click sends the dialog there,** through the dialog's own Go to Folder.
-- **⌃⌥J steps through the folders,** and ⌃⌥⇧J goes back, registered only while a dialog is open.
-- **iCloud Drive, external drives and network shares** named the way Finder names them, with drives that aren't connected shown as such.
-- **Turn it off in any app,** or pause it everywhere.
-- **Open at login**, on by default and easy to turn off.
-- No entitlements, no network access, and Accessibility as its only permission.
+- **每个打开／保存对话框旁边都有一个面板，** 适用于使用 macOS 标准对话框的应用，sheet 或独立窗口都行。
+- **Finder 里开着的文件夹，** 最前面的窗口排最前。
+- **收藏**：从面板、菜单或文件夹选择器 pin，文件夹改名或移动后会跟着走。在窗口里可以排序和删除。
+- **最近**：你跳转过的，以及对话框出现时 Finder 里开着的。一键关掉并清空。
+- **点一下就把对话框送过去，** 走的是对话框自己的“前往文件夹”。
+- **⌃⌥J 逐个跳，** ⌃⌥⇧J 往回跳，只在对话框打开时注册。
+- **iCloud 云盘、外置硬盘和网络共享**都按 Finder 的叫法显示，没连上的会标明。
+- **可以在某个应用里关掉，** 也可以全局暂停。
+- **随登录启动**，默认开启，也容易关掉。
+- 没有 entitlement，不联网，辅助功能是它唯一的权限。
