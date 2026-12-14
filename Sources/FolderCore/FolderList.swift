@@ -37,13 +37,23 @@ public struct FolderEntry: Equatable, Sendable, Identifiable {
     public var isOpenInFinder: Bool
 
     public var id: String { path }
+
+    public init(path: String, source: Source, info: FolderInfo, availability: Availability, isOpenInFinder: Bool) {
+        self.path = path
+        self.source = source
+        self.info = info
+        self.availability = availability
+        self.isOpenInFinder = isOpenInFinder
+    }
 }
 
 /// What the panel lists: folders open in Finder, then your favorites, then recent folders. Each
 /// folder shows once. A favorite stays with your favorites even while it's open in Finder.
 public struct FolderList: Equatable, Sendable {
-    public static let finderLimit = 8
-    public static let recentLimit = 8
+    /// Enough for every quick key the panel offers, so the ninth folder it lists can be picked from
+    /// the keyboard without scrolling to it.
+    public static let finderLimit = QuickKeys.count
+    public static let recentLimit = QuickKeys.count
 
     public var finder: [FolderEntry]
     public var favorites: [FolderEntry]
@@ -140,6 +150,15 @@ public struct FolderList: Equatable, Sendable {
 
     /// Whether a dialog can go to a folder, checking a local disk but never a network one.
     public static func availability(of path: String, context: PathContext, checker: any FolderChecking) -> Availability {
+        let judged = availability(knownFolder: path, context: context)
+        guard judged == .ready else { return judged }
+        return checker.isFolder(path) ? .ready : .missing
+    }
+
+    /// The same judgement for a folder that has just been read off the disk, so it's known to be
+    /// there: no second look, which is what keeps a folder being typed into from costing a disk
+    /// access for every name it lists.
+    public static func availability(knownFolder path: String, context: PathContext) -> Availability {
         if Paths.isOffLimits(path, home: context.home) { return .offLimits }
         if Paths.isAutomount(path) { return .network }
         let mount = Mount.of(path, in: context.mounts)
@@ -148,7 +167,7 @@ public struct FolderList: Equatable, Sendable {
             return .disconnected
         }
         if let mount, !mount.isLocal { return .network }
-        return checker.isFolder(path) ? .ready : .missing
+        return .ready
     }
 }
 

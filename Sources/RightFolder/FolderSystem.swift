@@ -1,14 +1,33 @@
 import AppKit
 import FolderCore
 
-/// What Right Folder asks the file system: whether a folder exists, which volumes are mounted, and
-/// where a favorite's bookmark points now. It never lists a folder or opens a file.
+/// What Right Folder asks the file system: whether a folder exists, which volumes are mounted,
+/// where a favorite's bookmark points now, and — only while a path is being typed in the search
+/// box — what's inside a folder. It never opens a file.
 @MainActor
 protocol FolderSystem {
     var checker: any FolderChecking { get }
+    /// What's inside a folder, for completing a path being typed. Nothing else lists folders.
+    var listing: any DirectoryListing { get }
     func context() -> PathContext
     func bookmark(for path: String) -> Data?
     func resolve(_ favorite: Favorite) -> (path: String, bookmark: Data?)?
+}
+
+/// Reads folder names off the disk, one level at a time, only when a path is typed in the search
+/// box. Hidden names are left to the caller to filter, since a leading dot may be exactly what's
+/// being typed.
+struct LiveListing: DirectoryListing {
+    func entries(of path: String) -> [DirectoryEntry]? {
+        let url = URL(fileURLWithPath: path, isDirectory: true)
+        guard let children = try? FileManager.default.contentsOfDirectory(
+            at: url, includingPropertiesForKeys: [.isDirectoryKey], options: []
+        ) else { return nil }
+        return children.map { child in
+            let isDirectory = (try? child.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false
+            return DirectoryEntry(name: child.lastPathComponent, isDirectory: isDirectory)
+        }
+    }
 }
 
 struct LiveChecker: FolderChecking {
@@ -50,6 +69,7 @@ struct LiveChecker: FolderChecking {
 struct LiveFolderSystem: FolderSystem {
     nonisolated init() {}
     var checker: any FolderChecking { LiveChecker(mounts: Self.mounts()) }
+    var listing: any DirectoryListing { LiveListing() }
 
     func context() -> PathContext {
         PathContext(home: NSHomeDirectory(), mounts: Self.mounts(), bootName: Self.bootName())

@@ -12,7 +12,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, Status
     private var trustTimer: Timer?
     private var lastDialog: OpenDialog?
     private var dialogCount = 0
-    private lazy var model = FolderModel(preferences: preferences, isTrusted: { Accessibility.isTrusted })
+    private lazy var model: FolderModel = {
+        let model = FolderModel(preferences: preferences, isTrusted: { Accessibility.isTrusted })
+        // Every folder a dialog is sent to is written into zoxide's history too, so `z` in a shell
+        // knows the folders you've been opening files in.
+        model.zoxide = LiveZoxide()
+        return model
+    }()
     private lazy var statusMenu = StatusMenu(model: model, actions: self)
     private lazy var panel = JumpPanelController(view: JumpView(
         model: model,
@@ -30,6 +36,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, Status
         dismiss: { [unowned self] in
             model.dismiss()
             updatePanel()
+        },
+        quick: { [unowned self] letter in
+            Task {
+                await self.model.quickJump(letter)
+                self.updatePanel()
+            }
         },
         onContentHeightChanged: { [unowned self] in self.panelResize() }
     ))
