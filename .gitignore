@@ -4,3 +4,16 @@
 /.swiftpm
 xcuserdata/
 DerivedData/
+
+# Local workspaces and settings of AI coding agents. They hold notes, caches and
+# worktrees for whoever is working on the repo, not anything the app needs.
+.workbuddy-ai/
+.claude/
+.codex/
+.cursor/
+.trae/
+.trae-cn/
+.windsurf/
+.continue/
+.aider*
+.gemini/
