@@ -77,6 +77,31 @@ final class SearchViewTests: XCTestCase {
         try? image.representation(using: .png, properties: [:])?.write(to: url)
     }
 
+    func testPathModeRendersItsFolders() {
+        // SCREENSHOT_DIR=docs swift test --filter testPathModeRendersItsFolders
+        let model = Gallery.model()
+        model.setSearch("~/Do")
+        XCTAssertFalse(model.pathResults.isEmpty)
+        let image = render(JumpView(model: model, tint: WindowTests.blue), size: NSSize(width: 268, height: 400))
+        XCTAssert(colors(in: image) > 8)
+        guard let folder = ProcessInfo.processInfo.environment["SCREENSHOT_DIR"] else { return }
+        let url = URL(fileURLWithPath: folder).appendingPathComponent("screenshot-path-mode.png")
+        try? image.representation(using: .png, properties: [:])?.write(to: url)
+    }
+
+    func testALongListRendersAndScrolls() {
+        // More folders than the nine rows on screen: each still gets its key, and the rest scroll.
+        let extra = ["Notes", "Papers", "Photos", "Archive", "Teaching"].map { Gallery.home + "/Documents/" + $0 }
+        let system = FakeSystem(folders: Set(Gallery.folders + extra))
+        let model = Gallery.model(favorites: Gallery.favorites + extra, system: system)
+        XCTAssertGreaterThan(model.list.all.count, JumpView.visibleRows)
+        let image = render(JumpView(model: model, tint: WindowTests.blue), size: NSSize(width: 268, height: 620))
+        XCTAssert(colors(in: image) > 8)
+        guard let folder = ProcessInfo.processInfo.environment["SCREENSHOT_DIR"] else { return }
+        let url = URL(fileURLWithPath: folder).appendingPathComponent("screenshot-quick-keys.png")
+        try? image.representation(using: .png, properties: [:])?.write(to: url)
+    }
+
     // MARK: Rendering (same approach as WindowTests; never on screen)
 
     private func render(_ view: some View, size: NSSize) -> NSBitmapImageRep {

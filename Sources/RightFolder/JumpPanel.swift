@@ -4,18 +4,23 @@ import SwiftUI
 
 /// The search field as an AppKit view. A SwiftUI TextField can't be used here: the panel refuses
 /// to be key until the field is focused, so the field must make the panel keyable on mouse-down,
-/// before it takes the keyboard. It also handles Return, ↑/↓ and Escape locally — no event tap.
+/// before it takes the keyboard. It also handles Return, ↑/↓, Tab, Escape and ⌃A…⌃L locally — no
+/// event tap.
 struct SearchInputField: NSViewRepresentable {
     var text: Binding<String>
     var onSubmit: @MainActor () -> Void
     var move: @MainActor (Int) -> Void
+    /// Tab: complete a typed path. True goes up a folder.
+    var complete: @MainActor (Bool) -> Void
+    /// ⌃A…⌃L: go to the folder the key stands for.
+    var quick: @MainActor (Character) -> Void
     var escape: @MainActor () -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
     func makeNSView(context: Context) -> Field {
         let field = Field()
-        field.placeholderString = "Find a folder…"
+        field.placeholderString = "Name, or / for a path…"
         field.isBordered = false
         field.drawsBackground = false
         field.font = .systemFont(ofSize: NSFont.systemFontSize)
@@ -58,29 +63,45 @@ struct SearchInputField: NSViewRepresentable {
             case .enter: parent.onSubmit()
             case .up: parent.move(-1)
             case .down: parent.move(1)
+            case .tab: parent.complete(false)
+            case .backtab: parent.complete(true)
+            case let .quick(letter): parent.quick(letter)
             case .escape: parent.escape()
             }
         }
 
         /// While editing, AppKit sends command keys to the field editor, not the field's keyDown.
-        /// Handling them here is what makes Return / arrows / Escape work reliably for typing.
+        /// Handling them here is what makes Return / arrows / Tab / Escape work reliably for typing.
         func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
             let command: Key?
             switch commandSelector {
             case #selector(NSResponder.insertNewline(_:)): command = .enter
             case #selector(NSResponder.moveUp(_:)): command = .up
             case #selector(NSResponder.moveDown(_:)): command = .down
+            case #selector(NSResponder.insertTab(_:)): command = .tab
+            case #selector(NSResponder.insertBacktab(_:)): command = .backtab
             case #selector(NSResponder.cancelOperation(_:)): command = .escape
             default: command = nil
             }
             guard let command else { return false }
-            if command == .escape { control.stringValue = ""; edit("") }
+            if command == .escape {
+                // Escape clears what's typed first, and only puts the panel away when there's
+                // nothing left to clear.
+                guard parent.text.wrappedValue.isEmpty else {
+                    textView.string = ""
+                    edit("")
+                    return true
+                }
+            }
             key(command)
             return true
         }
     }
 
-    enum Key { case enter, up, down, escape }
+    enum Key: Equatable {
+        case enter, up, down, tab, backtab, escape
+        case quick(Character)
+    }
 
     final class Field: NSTextField {
         var keyPressed: ((Key) -> Void)?
@@ -95,15 +116,17 @@ struct SearchInputField: NSViewRepresentable {
             case 36, 76: key = .enter
             case 126: key = .up
             case 125: key = .down
+            case 48: key = event.modifierFlags.contains(.shift) ? .backtab : .tab
             case 53: key = .escape
             default: key = nil
             }
-            if let key {
-                if key == .escape { stringValue = ""; editingChanged?("") }
-                keyPressed?(key)
+            guard let key else { return super.keyDown(with: event) }
+            if key == .escape, !stringValue.isEmpty {
+                stringValue = ""
+                editingChanged?("")
                 return
             }
-            super.keyDown(with: event)
+            keyPressed?(key)
         }
 
         override func textDidChange(_ notification: Notification) {
@@ -111,6 +134,28 @@ struct SearchInputField: NSViewRepresentable {
             // While editing, the field editor holds the text; the cell's value can lag a keystroke.
             editingChanged?((currentEditor() as? NSTextView)?.string ?? stringValue)
         }
+    }
+}
+
+/// The field editor the panel's search box types into. ⌃A…⌃L pick a folder, so they're caught here
+/// before the field editor's own line-editing bindings take them — ⌃A is "start of line", ⌃K
+/// "delete to end of line", and so on.
+final class QuickKeyTextView: NSTextView {
+    var quickKey: ((Character) -> Bool)?
+
+    override func keyDown(with event: NSEvent) {
+        if let letter = QuickKeys.letter(for: event), quickKey?(letter) == true { return }
+        super.keyDown(with: event)
+    }
+}
+
+extension QuickKeys {
+    /// The letter an event types with Control held and no other modifier, read from the keyboard
+    /// layout, so ⌃A is wherever A is.
+    static func letter(for event: NSEvent) -> Character? {
+        let flags = event.modifierFlags
+        guard flags.contains(.control), !flags.contains(.command), !flags.contains(.option) else { return nil }
+        return letter(typed: event.charactersIgnoringModifiers)
     }
 }
 
@@ -124,19 +169,28 @@ struct JumpView: View {
     var openWindow: @MainActor () -> Void = {}
     /// Escape: put the panel away and give the dialog its keyboard back.
     var dismiss: @MainActor () -> Void = {}
+    /// ⌃A…⌃L: go to the folder the key stands for.
+    var quick: @MainActor (Character) -> Void = { _ in }
     /// Told when the panel's own content changes height, so it can be resized in place.
     var onContentHeightChanged: @MainActor () -> Void = {}
     /// Your accent color in the app; a fixed blue in the screenshots.
     var tint = Color.accentColor
 
     static let width: CGFloat = 268
+    /// How many folders the panel shows at once. Nine, so every quick key has a row on screen; a
+    /// longer list scrolls rather than making the panel taller.
+    static let visibleRows = 9
+    /// A row and the space under it.
+    static let rowHeight: CGFloat = 40
+    /// A section title and the space around it.
+    static let sectionHeight: CGFloat = 23
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             header
             searchBar
             if model.searchActive {
-                searchResults
+                results
             } else if model.list.isEmpty {
                 empty
             } else {
@@ -149,6 +203,7 @@ struct JumpView: View {
                     .padding(.horizontal, 6)
                     .padding(.bottom, 6)
                 }
+                .frame(maxHeight: viewport(rows: model.list.all.count, sections: filledSections))
             }
             if let message = model.message {
                 Label(message, systemImage: "exclamationmark.triangle.fill")
@@ -166,7 +221,18 @@ struct JumpView: View {
         .background(.regularMaterial)
         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(.separator, lineWidth: 0.5))
-        .applyContentHeightChange(onQuery: model.searchText, resultCount: model.searchResults.count, action: onContentHeightChanged)
+        .applyContentHeightChange(onQuery: model.searchText, rows: model.searchActive ? model.rowCount : model.list.all.count, note: model.message, action: onContentHeightChanged)
+    }
+
+    /// How tall the list may grow: nine rows plus the titles above them, then it scrolls.
+    private func viewport(rows: Int, sections: Int) -> CGFloat {
+        let shown = CGFloat(min(rows, Self.visibleRows))
+        return shown * Self.rowHeight + CGFloat(sections) * Self.sectionHeight + 8
+    }
+
+    /// How many of the three section titles the panel is showing.
+    private var filledSections: Int {
+        [model.list.finder, model.list.favorites, model.list.recents].filter { !$0.isEmpty }.count
     }
 
     private var header: some View {
@@ -196,7 +262,7 @@ struct JumpView: View {
 
     private var searchBar: some View {
         HStack(spacing: 6) {
-            Image(systemName: "magnifyingglass")
+            Image(systemName: model.searchMode == .path ? "folder" : "magnifyingglass")
                 .font(.caption)
                 .foregroundStyle(.secondary)
             searchField
@@ -222,19 +288,26 @@ struct JumpView: View {
             text: Binding(get: { model.searchText }, set: { model.setSearch($0) }),
             onSubmit: { Task { await model.chooseSearchResult() } },
             move: { model.moveSearchSelection(by: $0) },
+            complete: { model.tabComplete(backwards: $0) },
+            quick: { quick($0) },
             escape: { dismiss() }
         )
         .frame(height: 22)
-        .accessibilityLabel("Find a folder")
+        .accessibilityLabel("Find a folder, or type a path")
     }
 
-    private var searchResults: some View {
-        Group {
-            if model.searchResults.isEmpty {
+    /// What the search box found: folders you've used, or folders inside the path being typed.
+    private var results: some View {
+        let entries = model.searchMode == .path ? model.pathResults : model.searchResults.map(\.entry)
+        let keys = model.quickKeys
+        return Group {
+            if entries.isEmpty {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("No matching folders")
+                    Text(model.searchMode == .path ? "Nothing there" : "No matching folders")
                         .font(.callout.weight(.medium))
-                    Text("Try fewer letters. Searches favorites and recent folders.")
+                    Text(model.searchMode == .path
+                         ? "No folder starts with that. Keep typing, or press ⇧Tab for the folder above."
+                         : "Try fewer letters. Searches favorites and recent folders.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -244,96 +317,33 @@ struct JumpView: View {
             } else {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Matches")
+                        Text(model.searchMode == .path ? "Folders" : "Matches")
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(.secondary)
                             .padding(.horizontal, 6)
                             .padding(.top, 6)
-                        ForEach(Array(model.searchResults.enumerated()), id: \.element.path) { index, hit in
-                            searchRow(hit, selected: index == model.searchSelection)
+                        ForEach(Array(entries.enumerated()), id: \.element.path) { index, entry in
+                            folderRow(entry, key: keys[entry.path], selected: index == model.searchSelection)
                         }
                     }
                     .padding(.horizontal, 6)
                     .padding(.bottom, 6)
                 }
+                .frame(maxHeight: viewport(rows: entries.count, sections: 1))
             }
         }
     }
 
-    private func searchRow(_ hit: SearchHit, selected: Bool) -> some View {
-        let entry = hit.entry
+    /// A folder's row: a click or its quick key goes there, the pin keeps it.
+    private func folderRow(_ entry: FolderEntry, key: Character?, selected: Bool = false) -> some View {
         let enabled = entry.availability.canJump && model.jumping == nil
-        return HStack(spacing: 8) {
+        return HStack(spacing: 6) {
             Button {
-                Task { await model.chooseSearchResult(path: entry.path) }
-            } label: {
-                HStack(spacing: 8) {
-                    Image(systemName: Self.symbol(entry.info.place))
-                        .font(.system(size: 15))
-                        .foregroundStyle(entry.availability.canJump ? tint : Color.secondary)
-                        .frame(width: 20)
-                    VStack(alignment: .leading, spacing: 0) {
-                        Text(Describe.safe(entry.info.name, limit: 40))
-                            .font(.callout)
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                        Text(entry.availability == .network ? Describe.safe(entry.info.location, limit: 60) : Describe.availability(entry.availability) ?? Describe.safe(entry.info.location, limit: 60))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                            .truncationMode(.head)
-                    }
-                    Spacer(minLength: 0)
-                    if model.jumping == entry.path {
-                        ProgressView().controlSize(.small)
-                    }
+                if model.searchActive {
+                    Task { await model.chooseSearchResult(path: entry.path) }
+                } else {
+                    jump(entry.path)
                 }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .disabled(!enabled)
-            .help(Describe.safe(Paths.abbreviate(entry.path, home: NSHomeDirectory()), limit: 300))
-        }
-        .padding(.horizontal, 6)
-        .padding(.vertical, 4)
-        .background(selected && enabled ? tint.opacity(0.16) : Color.clear)
-        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-        .opacity(entry.availability.canJump ? 1 : 0.55)
-    }
-
-    private var empty: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text("No folders yet")
-                .font(.callout.weight(.medium))
-            Text("Open a folder in Finder, or pin one from Right Folder's menu, and it shows up here.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .padding(.horizontal, 12)
-        .padding(.bottom, 10)
-    }
-
-    @ViewBuilder
-    private func section(_ source: FolderEntry.Source, _ entries: [FolderEntry]) -> some View {
-        if !entries.isEmpty {
-            Text(Describe.section(source))
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
-                .padding(.horizontal, 6)
-                .padding(.top, 6)
-                .padding(.bottom, 1)
-            ForEach(entries) { entry in
-                row(entry)
-            }
-        }
-    }
-
-    private func row(_ entry: FolderEntry) -> some View {
-        let enabled = entry.availability.canJump && model.jumping == nil
-        return HStack(spacing: 8) {
-            Button {
-                jump(entry.path)
             } label: {
                 HStack(spacing: 8) {
                     Image(systemName: Self.symbol(entry.info.place))
@@ -368,6 +378,15 @@ struct JumpView: View {
             .disabled(!enabled)
             .help(Describe.safe(Paths.abbreviate(entry.path, home: NSHomeDirectory()), limit: 300))
 
+            // The key that goes here without the mouse. Folders that can't be gone to have none.
+            if let key {
+                Text(QuickKeys.label(key))
+                    .font(.system(size: 10, weight: .medium, design: .monospaced))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 22, alignment: .trailing)
+                    .accessibilityLabel("Press \(QuickKeys.label(key))")
+            }
+
             Button {
                 entry.source == .favorite ? unpin(entry.path) : pin(entry.path)
             } label: {
@@ -381,15 +400,55 @@ struct JumpView: View {
         }
         .padding(.horizontal, 6)
         .padding(.vertical, 4)
+        // A fixed height, so the nine rows the panel shows are exactly nine rows: the viewport is
+        // worked out from this.
+        .frame(height: Self.rowHeight - 2)
+        .background(selected && enabled ? tint.opacity(0.16) : Color.clear)
+        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
         .opacity(entry.availability.canJump ? 1 : 0.55)
+    }
+
+    private var empty: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("No folders yet")
+                .font(.callout.weight(.medium))
+            Text("Open a folder in Finder, or pin one from Right Folder's menu, and it shows up here.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.horizontal, 12)
+        .padding(.bottom, 10)
+    }
+
+    @ViewBuilder
+    private func section(_ source: FolderEntry.Source, _ entries: [FolderEntry]) -> some View {
+        if !entries.isEmpty {
+            Text(Describe.section(source))
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 6)
+                .padding(.top, 6)
+                .padding(.bottom, 1)
+            ForEach(entries) { entry in
+                folderRow(entry, key: model.quickKeys[entry.path])
+            }
+        }
     }
 
     private var footer: some View {
         HStack(spacing: 4) {
-            Text(Describe.shortcut).font(.caption.monospaced().weight(.medium))
-            Text("next").font(.caption)
-            Text("·").font(.caption)
-            Text("add ⇧ to go back").font(.caption)
+            if model.searchMode == .path {
+                Text("Tab").font(.caption.monospaced().weight(.medium))
+                Text("completes").font(.caption)
+                Text("·").font(.caption)
+                Text("⇧Tab goes up").font(.caption)
+            } else {
+                Text(Describe.shortcut).font(.caption.monospaced().weight(.medium))
+                Text("next").font(.caption)
+                Text("·").font(.caption)
+                Text("add ⇧ to go back").font(.caption)
+            }
         }
         .foregroundStyle(.secondary)
         .padding(.horizontal, 12)
@@ -418,15 +477,33 @@ final class JumpWindow: NSPanel {
     /// Escape with the keyboard on the panel but not in the text field — after a click on a row,
     /// say — still closes it. While the field is editing, its delegate handles Escape first.
     var escape: (() -> Void)?
+    /// ⌃A…⌃L with the keyboard on the panel but not in its text field.
+    var quickKey: ((Character) -> Bool)?
+    /// The one editor the panel's field types into.
+    private var editor: QuickKeyTextView?
 
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
+
+    /// The panel's search box types into an editor that knows the quick keys. A custom field
+    /// editor rather than a key monitor: nothing outside the panel's own text is ever looked at.
+    override func fieldEditor(_ create: Bool, for object: Any?) -> NSText? {
+        if let editor { return editor }
+        guard create else { return nil }
+        let editor = QuickKeyTextView()
+        editor.isFieldEditor = true
+        editor.isRichText = false
+        editor.quickKey = { [weak self] letter in self?.quickKey?(letter) ?? false }
+        self.editor = editor
+        return editor
+    }
 
     override func keyDown(with event: NSEvent) {
         if event.keyCode == 53, let escape {
             escape()
             return
         }
+        if let letter = QuickKeys.letter(for: event), quickKey?(letter) == true { return }
         super.keyDown(with: event)
     }
 }
@@ -435,24 +512,28 @@ final class JumpWindow: NSPanel {
 /// macOS 13 and 14 `onChange` signatures without repeating the body.
 struct ContentHeightChange: ViewModifier {
     let query: String
-    let resultCount: Int
+    let rows: Int
+    /// A message appearing or going away changes the height too.
+    let note: String?
     let action: @MainActor () -> Void
     func body(content: Content) -> some View {
         if #available(macOS 14, *) {
             content
                 .onChange(of: query) { _, _ in action() }
-                .onChange(of: resultCount) { _, _ in action() }
+                .onChange(of: rows) { _, _ in action() }
+                .onChange(of: note) { _, _ in action() }
         } else {
             content
                 .onChange(of: query) { _ in action() }
-                .onChange(of: resultCount) { _ in action() }
+                .onChange(of: rows) { _ in action() }
+                .onChange(of: note) { _ in action() }
         }
     }
 }
 
 extension View {
-    func applyContentHeightChange(onQuery: String, resultCount: Int, action: @escaping @MainActor () -> Void) -> some View {
-        modifier(ContentHeightChange(query: onQuery, resultCount: resultCount, action: action))
+    func applyContentHeightChange(onQuery: String, rows: Int, note: String?, action: @escaping @MainActor () -> Void) -> some View {
+        modifier(ContentHeightChange(query: onQuery, rows: rows, note: note, action: action))
     }
 }
 
@@ -468,7 +549,9 @@ final class JumpPanelController {
     /// The last dialog frame, in Accessibility coordinates, used to keep resize from drifting.
     private var anchor: CGRect?
 
-    static let maxHeight: CGFloat = 520
+    /// Tall enough for nine folders, the three section titles above them, and the panel's own
+    /// header, search box and footer. Anything longer scrolls inside that.
+    static let maxHeight: CGFloat = 620
     /// Even with one folder, give the panel room to be useful while searching.
     static let minHeight: CGFloat = 240
 
@@ -487,6 +570,12 @@ final class JumpPanelController {
         panel.isReleasedWhenClosed = false
         panel.contentView = host
         panel.escape = { assumeMainActor { view.dismiss() } }
+        panel.quickKey = { letter in
+            assumeMainActor {
+                view.quick(letter)
+                return true
+            }
+        }
     }
 
     var isVisible: Bool { panel.isVisible }

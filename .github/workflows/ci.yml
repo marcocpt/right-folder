@@ -55,8 +55,16 @@ jobs:
 
       - name: Check the app never uses the network, scripts other apps or starts programs
         run: |
-          if grep -rnE "$NETWORK" Sources; then
+          # The one program it starts is zoxide, from Zoxide.swift, to add the folder you picked to
+          # the shell's own history. Nothing else may start anything.
+          found="$(grep -rnE "$NETWORK" Sources | grep -v '^Sources/RightFolder/Zoxide.swift:.*\bProcess\b' || true)"
+          if [ -n "$found" ]; then
+            echo "$found"
             echo "::error::Right Folder must not use the network, send Apple Events or start other programs."
+            exit 1
+          fi
+          if [ "$(grep -cE '\bProcess\b' Sources/RightFolder/Zoxide.swift)" -ne 1 ] || ! grep -q '"add"' Sources/RightFolder/Zoxide.swift; then
+            echo "::error::Zoxide.swift may start zoxide once, with add, and nothing else."
             exit 1
           fi
           # The one page it opens is Accessibility in System Settings, from one file.
@@ -114,9 +122,14 @@ jobs:
       - name: Check no folder is listed and no file is opened, written or deleted
         run: |
           # It looks only at folder paths. Settings go through UserDefaults; whether a folder exists,
-          # the mount table and bookmarks are asked only in FolderSystem.swift.
-          if grep -rnE "$FILES" Sources | grep -v 'NSWorkspace.shared.open(settingsURL)$'; then
+          # the mount table and bookmarks are asked only in FolderSystem.swift. The one folder whose
+          # contents are read is the one being typed into the search box, also from FolderSystem.swift.
+          if grep -rnE "$FILES" Sources | grep -v '^Sources/RightFolder/FolderSystem.swift:.*contentsOfDirectory' | grep -v '^Sources/RightFolder/FolderModel.swift:.*String(contentsOf: url, encoding: .utf8)' | grep -v 'NSWorkspace.shared.open(settingsURL)$'; then
             echo "::error::Right Folder must never list a folder or open, write or delete a file."
+            exit 1
+          fi
+          if [ "$(grep -rcE 'contentsOfDirectory' Sources/RightFolder/FolderSystem.swift)" -ne 1 ]; then
+            echo "::error::FolderSystem.swift lists one folder's names, for completing a typed path."
             exit 1
           fi
           found="$(grep -rnE 'fileExists|getfsstat|statfs|\blstat|\bstat\(|destinationOfSymbolicLink|bookmarkData|resolvingBookmarkData|attributesOfItem|resourceValues|displayName\(atPath|urlForApplication' Sources | grep -v '^Sources/RightFolder/FolderSystem.swift:' || true)"
@@ -152,14 +165,23 @@ jobs:
 
       - name: Check calls split across lines too
         run: |
-          # The checks above read line by line, so join each call's arguments onto one line and look again.
-          joined="$(find Sources -name '*.swift' -exec cat {} + | perl -0pe 's/\(\s+/(/g; s/\s*\n\s*\././g; s/:\s*\n\s*/: /g')"
-          for name in NETWORK INPUT FILES; do
-            if grep -E "${!name}" <<< "$joined" | grep -v 'NSWorkspace.shared.open(settingsURL)$'; then
-              echo "::error::A call split across lines matches the $name check."
-              exit 1
-            fi
-          done
+          # The checks above read line by line, so join each call's arguments onto one line and look
+          # again, one file at a time so the same two exceptions still apply.
+          while IFS= read -r file; do
+            joined="$(perl -0pe 's/\(\s+/(/g; s/\s*\n\s*\././g; s/:\s*\n\s*/: /g' "$file")"
+            for name in NETWORK INPUT FILES; do
+              allowed='NSWorkspace\.shared\.open\(settingsURL\)$'
+              case "$file:$name" in
+                Sources/RightFolder/Zoxide.swift:NETWORK) allowed="$allowed"'|\bProcess\b' ;;
+                Sources/RightFolder/FolderSystem.swift:FILES) allowed="$allowed"'|contentsOfDirectory' ;;
+                Sources/RightFolder/FolderModel.swift:FILES) allowed="$allowed"'|String\(contentsOf: url, encoding: \.utf8\)' ;;
+              esac
+              if grep -E "${!name}" <<< "$joined" | grep -vE "$allowed"; then
+                echo "::error::A call split across lines matches the $name check in $file."
+                exit 1
+              fi
+            done
+          done < <(find Sources -name '*.swift')
           echo "Nothing found with calls joined."
 
       - name: Check there are no dependencies

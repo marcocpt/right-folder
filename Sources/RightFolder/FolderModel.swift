@@ -15,6 +15,12 @@ final class FolderModel: ObservableObject {
         var id = 0
     }
 
+    /// What the search box is doing: finding a folder you've used, or following a path you typed.
+    enum SearchMode: Equatable {
+        case frecent
+        case path
+    }
+
     let preferences: Preferences
     let finder: any FinderSource
     let system: any FolderSystem
@@ -30,13 +36,22 @@ final class FolderModel: ObservableObject {
         let url = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".right-folder-folders.txt")
         return try? String(contentsOf: url, encoding: .utf8)
     }
+    /// zoxide, if the app found it. Writing every jump there is what keeps the shell's `z` in step.
+    /// Nil in tests and before the app wires it up, which means "say nothing about zoxide".
+    var zoxide: (any ZoxideRecording)?
+    /// How long a passing note stays up, like the one about zoxide not being installed.
+    var noteDuration: Double = 2
     private var usage: FolderUsage
+    private var home: String
     private var searchPool: [SearchCandidate] = []
     private var cycler = Cycler()
     /// Counts dialogs, so a jump that finishes after its dialog closed can't touch the next one.
     private var generation = 0
     /// The folders open in Finder when it last looked.
     private var finderFolders: [String] = []
+    /// Whether the panel has already said zoxide is missing, so it says it once, not every jump.
+    private var mentionedMissingZoxide = false
+    private var noteTimer: Task<Void, Never>?
 
     @Published private(set) var trusted = false
     @Published private(set) var dialog: Dialog?
@@ -46,6 +61,10 @@ final class FolderModel: ObservableObject {
     /// What the search box holds and the folders it found, best first.
     @Published private(set) var searchText = ""
     @Published private(set) var searchResults: [SearchHit] = []
+    /// While a path is typed: the folder being looked in, and the folders inside it that match.
+    @Published private(set) var searchMode: SearchMode = .frecent
+    @Published private(set) var pathQuery: PathQuery?
+    @Published private(set) var pathResults: [FolderEntry] = []
     @Published private(set) var searchSelection = 0
     /// The folder a jump is on its way to.
     @Published private(set) var jumping: String?
@@ -62,6 +81,7 @@ final class FolderModel: ObservableObject {
         self.preferences = preferences
         self.finder = finder
         self.system = system
+        self.home = system.context().home
         self.isTrusted = isTrusted
         if let readUsageSeed { self.readUsageSeed = readUsageSeed }
         favorites = preferences.favorites
@@ -139,32 +159,97 @@ final class FolderModel: ObservableObject {
 
     var searchActive: Bool { !searchText.trimmingCharacters(in: .whitespaces).isEmpty }
 
-    /// Sets the query and recomputes the ranked results from all favorites and recents.
+    /// How many rows the panel is showing: search results, or folders found by path.
+    var rowCount: Int { searchMode == .path ? pathResults.count : searchResults.count }
+
+    /// The paths the nine quick keys pick, in the order the panel lists them. Folders it can't go to
+    /// are left out, so a greyed-out one doesn't use up a key.
+    var quickPaths: [String] {
+        if searchMode == .path { return pathResults.map(\.path) }
+        if searchActive { return searchResults.filter { $0.entry.availability.canJump }.map(\.path) }
+        return list.cycle
+    }
+
+    /// Which key picks which folder right now.
+    var quickKeys: [String: Character] { QuickKeys.assign(to: quickPaths) }
+
+    /// Sets the query and recomputes what the panel lists. A leading `/` or `~` makes it a path.
     func setSearch(_ text: String) {
         searchText = text
         rerunSearch()
     }
 
     private func rerunSearch() {
-        searchResults = FolderSearch.rank(query: searchText, in: searchPool)
-        searchSelection = searchResults.isEmpty ? 0 : min(searchSelection, searchResults.count - 1)
+        if let query = PathInput.parse(searchText, home: home) {
+            searchMode = .path
+            pathQuery = query
+            pathResults = PathCompletion.suggestions(
+                for: query, context: system.context(), listing: system.listing
+            )
+            searchResults = []
+        } else {
+            searchMode = .frecent
+            pathQuery = nil
+            pathResults = []
+            searchResults = FolderSearch.rank(query: searchText, in: searchPool)
+        }
+        searchSelection = rowCount == 0 ? 0 : min(searchSelection, rowCount - 1)
     }
 
     func moveSearchSelection(by offset: Int) {
-        guard !searchResults.isEmpty else { return }
-        searchSelection = min(max(searchSelection + offset, 0), searchResults.count - 1)
+        guard rowCount > 0 else { return }
+        searchSelection = min(max(searchSelection + offset, 0), rowCount - 1)
+    }
+
+    /// Tab while a path is typed: the highlighted folder plus a slash, ready for the next part.
+    /// Shift-Tab goes up a folder instead. Returns whether the box changed.
+    @discardableResult
+    func tabComplete(backwards: Bool = false) -> Bool {
+        guard searchMode == .path, let query = pathQuery else { return false }
+        if backwards {
+            let parent = (query.directory as NSString).deletingLastPathComponent
+            guard !parent.isEmpty, parent != query.directory else { return false }
+            return complete(to: parent)
+        }
+        let highlighted = searchSelection < pathResults.count ? pathResults[searchSelection].path : nil
+        let typed = Paths.normalize(query.expanded).flatMap { system.checker.isFolder($0) ? $0 : nil }
+        guard let path = highlighted ?? typed else { return false }
+        return complete(to: path)
+    }
+
+    private func complete(to path: String) -> Bool {
+        // A path started with `~` keeps that form, the way Finder's Go to Folder shows it.
+        let shown = searchText.hasPrefix("~") ? Paths.abbreviate(path, home: home) : path
+        setSearch(PathInput.completed(shown))
+        searchSelection = 0
+        return true
+    }
+
+    /// ⌃A…⌃L: go straight to the folder the key stands for.
+    func quickJump(_ letter: Character) async {
+        guard showsPanel, jumping == nil else { return }
+        guard let path = quickKeys.first(where: { $0.value == letter })?.key else { return }
+        await jump(to: path)
     }
 
     /// The chosen result goes through the very same `jump(to:)` as a click or the shortcut. With no
     /// path it uses the keyboard selection (Return); a click passes its own path so it jumps to the
-    /// row that was clicked, not whichever one happened to be highlighted.
+    /// row that was clicked, not whichever one happened to be highlighted. While a path is typed, a
+    /// folder named in full wins over the list, so Return goes where the text says.
     func chooseSearchResult(path clicked: String? = nil) async {
         guard showsPanel, jumping == nil else { return }
-        let path = clicked ?? (searchSelection < searchResults.count ? searchResults[searchSelection].path : "")
+        let path: String
+        if searchMode == .path {
+            let typed = pathQuery.flatMap { Paths.normalize($0.expanded) }
+            let named = typed.flatMap { system.checker.isFolder($0) ? $0 : nil }
+            let highlighted = searchSelection < pathResults.count ? pathResults[searchSelection].path : nil
+            path = clicked ?? named ?? highlighted ?? ""
+        } else {
+            path = clicked ?? (searchSelection < searchResults.count ? searchResults[searchSelection].path : "")
+        }
         guard !path.isEmpty else { return }
         await jump(to: path)
-        searchText = ""
-        rerunSearch()
+        clearSearch()
     }
 
     // MARK: Dialogs
@@ -210,6 +295,9 @@ final class FolderModel: ObservableObject {
     private func clearSearch() {
         searchText = ""
         searchResults = []
+        pathResults = []
+        pathQuery = nil
+        searchMode = .frecent
         searchSelection = 0
     }
 
@@ -218,9 +306,8 @@ final class FolderModel: ObservableObject {
     func jump(to path: String) async {
         guard showsPanel, jumping == nil else { return }
         // A search result can be a favorite or recent beyond what the panel has room to display,
-        // so look it up in the full search pool as well as the visible list.
-        let entry = list.entry(path) ?? searchPool.first { $0.path == path }?.entry
-        guard let entry, entry.availability.canJump else {
+        // and a typed path needn't be listed at all, so the entry is worked out from the path.
+        guard let entry = entry(for: path), entry.availability.canJump else {
             message = GoTo.Failure.unavailable.message
             return
         }
@@ -234,18 +321,65 @@ final class FolderModel: ObservableObject {
         // `jumping` stays set until the jump is over, even if its dialog closed meanwhile, so two
         // jumps never send keys at the same time.
         jumping = nil
-        guard generation == started else { return }
         switch result {
         case .done:
+            // The folder was visited, whatever the dialog did afterwards: going to a folder can
+            // make the watcher see a dialog it hasn't seen before, and the history must not depend
+            // on that.
             recordUsage(path)
+            recordZoxide(path)
             if remembersRecents {
                 recents.add(path)
                 preferences.recents = recents
             }
         case let .failed(failure):
+            // A failure belongs to the dialog that was up; once it's gone, its message isn't shown.
+            guard generation == started else { return }
             message = failure.message
         }
+        guard generation == started else { return }
         refresh()
+    }
+
+    /// What's known about a folder: from the panel's list, the search pool, or the folders found
+    /// while a path was typed. A path named in full that's in none of them is looked at directly,
+    /// which is what lets a typed path be jumped to.
+    private func entry(for path: String) -> FolderEntry? {
+        if let entry = list.entry(path) { return entry }
+        if let entry = searchPool.first(where: { $0.path == path })?.entry { return entry }
+        if let entry = pathResults.first(where: { $0.path == path }) { return entry }
+        guard let normalized = Paths.normalize(path) else { return nil }
+        let context = system.context()
+        return FolderEntry(
+            path: normalized, source: .recent, info: context.describe(normalized),
+            availability: FolderList.availability(of: normalized, context: context, checker: system.checker),
+            isOpenInFinder: false
+        )
+    }
+
+    /// Adds the folder to zoxide's history too, so `z` in a shell finds it. When zoxide isn't
+    /// installed the panel says so once, for a moment, and the app's own history carries on alone.
+    private func recordZoxide(_ path: String) {
+        guard remembersRecents, let zoxide else { return }
+        if zoxide.isAvailable {
+            zoxide.record(path)
+            return
+        }
+        guard !mentionedMissingZoxide else { return }
+        mentionedMissingZoxide = true
+        note("zoxide isn't installed, so only Right Folder keeps this history.")
+    }
+
+    /// Shows a note for a moment, then takes it away. Errors stay until the next jump.
+    private func note(_ text: String) {
+        message = text
+        noteTimer?.cancel()
+        noteTimer = Task { [weak self] in
+            let duration = self?.noteDuration ?? 2
+            try? await Task.sleep(nanoseconds: UInt64(max(0, duration) * 1_000_000_000))
+            guard !Task.isCancelled, let self, self.message == text else { return }
+            self.message = nil
+        }
     }
 
     /// The shortcut: on to the next folder, or back with Shift.

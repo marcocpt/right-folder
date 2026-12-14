@@ -23,6 +23,20 @@ struct FakeChecker: FolderChecking {
     func isFolder(_ path: String) -> Bool { folders.contains(path) }
 }
 
+/// A made-up disk for completing typed paths: what a folder holds is worked out from the folders
+/// the fake system knows about.
+struct FakeListing: DirectoryListing {
+    var folders: Set<String>
+    func entries(of path: String) -> [DirectoryEntry]? {
+        let children = folders.compactMap { folder -> DirectoryEntry? in
+            guard folder != "/", (folder as NSString).deletingLastPathComponent == path else { return nil }
+            return DirectoryEntry(name: (folder as NSString).lastPathComponent, isDirectory: true)
+        }
+        guard !children.isEmpty || folders.contains(path) else { return nil }
+        return children
+    }
+}
+
 /// A made-up Mac's folders and volumes. Bookmarks are just the path's bytes, and `moved` says
 /// where a bookmark's folder went.
 @MainActor
@@ -39,6 +53,7 @@ final class FakeSystem: FolderSystem {
     }
 
     var checker: any FolderChecking { FakeChecker(folders: folders) }
+    var listing: any DirectoryListing { FakeListing(folders: folders) }
     func context() -> PathContext { PathContext(home: home, mounts: mounts) }
     func bookmark(for path: String) -> Data? { Data(path.utf8) }
     func resolve(_ favorite: Favorite) -> (path: String, bookmark: Data?)? {
@@ -46,6 +61,16 @@ final class FakeSystem: FolderSystem {
         guard let now = moved[original] else { return nil }
         return (now, Data(now.utf8))
     }
+}
+
+/// Records what would be written to zoxide's history, without running anything.
+final class FakeZoxide: ZoxideRecording, @unchecked Sendable {
+    var installed: Bool
+    private(set) var written: [String] = []
+
+    init(installed: Bool) { self.installed = installed }
+    var isAvailable: Bool { installed }
+    func record(_ path: String) { written.append(path) }
 }
 
 /// Records jumps instead of making them. Nothing real is ever sent a key in a test.
@@ -78,6 +103,7 @@ enum Gallery {
     ]
 
     static let folders: Set<String> = [
+        "/Users",
         home, home + "/Desktop", home + "/Documents", home + "/Downloads",
         home + "/Documents/Thesis", home + "/Documents/Thesis/Figures", home + "/Documents/Thesis/Drafts",
         home + "/Documents/Lab Notes", iCloud, iCloud + "/Reading",
@@ -94,7 +120,7 @@ enum Gallery {
     static func model(
         trusted: Bool = true, finder: [String] = finder, favorites: [String] = favorites, recents: [String] = recents,
         dialog: FolderModel.Dialog? = inkpad, system: FakeSystem = FakeSystem(), preferences: Preferences = testPreferences(),
-        jumps: RecordedJumps = RecordedJumps(), seedText: String? = nil
+        jumps: RecordedJumps = RecordedJumps(), seedText: String? = nil, zoxide: (any ZoxideRecording)? = nil
     ) -> FolderModel {
         var stored = Favorites()
         for path in favorites { stored.add(Favorite(path: path, bookmark: Data(path.utf8))) }
@@ -102,6 +128,7 @@ enum Gallery {
         preferences.recents = RecentFolders(paths: recents)
         let model = FolderModel(preferences: preferences, finder: FakeFinder(finder), system: system, isTrusted: { trusted }, readUsageSeed: { seedText })
         model.jumper = { await jumps.jump($0) }
+        model.zoxide = zoxide
         if let dialog { model.dialogOpened(dialog) }
         return model
     }

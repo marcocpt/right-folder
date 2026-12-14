@@ -1,11 +1,11 @@
 <!doctype html>
-<html lang="en">
+<html lang="zh-CN">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>Right Folder: free Default Folder X alternative for Mac</title>
-  <meta name="description" content="Right Folder is a free, open-source Mac menu bar app that puts the folders open in Finder, your recent folders and your favorites beside every Open and Save dialog. One click, or ⌃⌥J, and the dialog goes there. A free alternative to the core of Default Folder X. No internet access, never reads your files or what you type.">
-  <meta name="keywords" content="default folder x alternative, free default folder x, mac save dialog finder folder, open save dialog jump to folder mac, save dialog current finder folder, go to folder save dialog, mac file dialog favorites, menu bar app">
+  <title>Right Folder：Mac 上免费的 Default Folder X 替代</title>
+  <meta name="description" content="Right Folder 是一个免费开源的 Mac 状态栏小工具：在每个打开／保存对话框旁边，列出 Finder 里正开着的文件夹、最近的文件夹和你的收藏。点一下，或按 ⌃⌥J，对话框就跳过去。Default Folder X 核心功能的免费替代。不联网，不读你的文件，也不读你输入的内容。">
+  <meta name="keywords" content="default folder x 替代, 免费 default folder x, mac 保存对话框 跳转文件夹, 打开对话框 跳到 finder 文件夹, 保存对话框 当前文件夹, 前往文件夹 对话框, mac 文件对话框 收藏, 状态栏应用, zoxide z 命令">
   <link rel="canonical" href="https://stanczykwyatt.github.io/right-folder/">
   <link rel="icon" href="icon.png">
   <link rel="apple-touch-icon" href="icon.png">
@@ -15,12 +15,12 @@
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Right Folder">
   <meta property="og:title" content="Right Folder">
-  <meta property="og:description" content="Open and Save dialogs, in the right folder. The folders open in Finder, your recent folders and favorites beside every dialog, a click or ⌃⌥J away. Free, open source, no internet access.">
+  <meta property="og:description" content="打开与保存对话框，停在你想要的那个文件夹。Finder 里开着的、最近用过的、收藏的文件夹就在每个对话框旁边，一次点击或 ⌃⌥J 的距离。免费、开源、不联网。">
   <meta property="og:url" content="https://stanczykwyatt.github.io/right-folder/">
   <meta property="og:image" content="https://stanczykwyatt.github.io/right-folder/social.png">
   <meta property="og:image:width" content="1280">
   <meta property="og:image:height" content="640">
-  <meta property="og:image:alt" content="Right Folder: Open and Save dialogs, in the right folder.">
+  <meta property="og:image:alt" content="Right Folder：打开与保存对话框，停在你想要的那个文件夹。">
   <meta name="twitter:card" content="summary_large_image">
 
   <script type="application/ld+json">
@@ -28,24 +28,26 @@
     "@context": "https://schema.org",
     "@type": "SoftwareApplication",
     "name": "Right Folder",
-    "description": "A Mac menu bar app that lists the folders open in Finder, your recent folders and your favorites beside every Open and Save dialog, and sends the dialog to the one you pick with a click or a shortcut.",
-    "operatingSystem": "macOS 14 or later",
+    "description": "一个 Mac 状态栏应用：在每个打开／保存对话框旁边列出 Finder 里开着的文件夹、最近的文件夹和你的收藏，点一下或按快捷键就把对话框送过去。",
+    "operatingSystem": "macOS 14 或更高",
     "applicationCategory": "UtilitiesApplication",
     "url": "https://stanczykwyatt.github.io/right-folder/",
     "downloadUrl": "https://github.com/stanczykwyatt/right-folder/releases/latest/download/Right-Folder.zip",
     "softwareVersion": "0.1.0",
     "datePublished": "2026-11-19",
-    "dateModified": "2026-11-19",
+    "dateModified": "2026-12-14",
     "releaseNotes": "https://github.com/stanczykwyatt/right-folder/releases/tag/v0.1.0",
     "featureList": [
-      "A panel beside every standard Open and Save dialog, sheet or window",
-      "Lists the folders open in Finder, front window first",
-      "Favorites you pin, which follow a folder if it's renamed or moved",
-      "Recent folders, which can be turned off and cleared",
-      "One click sends the dialog to a folder through its own Go to Folder",
-      "⌃⌥J steps through the folders, registered only while a dialog is open",
-      "iCloud Drive, external drives and network shares, with drives that aren't connected marked",
-      "No entitlements, no internet access, and it never reads your files or what you type"
+      "每个标准打开／保存对话框旁边都有一个面板，sheet 或独立窗口都行",
+      "列出 Finder 里开着的文件夹，最前面的窗口排最前",
+      "你 pin 的收藏，文件夹改名或移动后会跟着走",
+      "最近文件夹，可以关掉并清空",
+      "点一下就把对话框送过去，走的是它自己的“前往文件夹”",
+      "⌃⌥J 逐个跳文件夹，只在对话框打开时注册",
+      "iCloud 云盘、外置硬盘和网络共享，没连上的会标明",
+      "⌃A…⌃L 直接选前九个文件夹，行上印着键位",
+      "搜索框里以 / 或 ~ 打头可以打路径，Tab 补全",
+      "没有 entitlement，不联网，不读你的文件和你输入的内容"
     ],
     "image": "https://stanczykwyatt.github.io/right-folder/icon.png",
     "screenshot": "https://stanczykwyatt.github.io/right-folder/screenshot-dark.png",
@@ -62,42 +64,42 @@
   "mainEntity": [
     {
       "@type": "Question",
-      "name": "Is it a free Default Folder X alternative?",
+      "name": "它是免费的 Default Folder X 替代吗？",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "For the core of it, yes: the folders open in Finder, recent folders and favorites, a click away in every Open and Save dialog. Default Folder X does much more, like previews, tags and file info in the dialog. Right Folder does the jumping, for free, with its source open."
+        "text": "核心功能上是：Finder 里开着的文件夹、最近的文件夹和收藏，在每个打开／保存对话框里一键可达。Default Folder X 做得更多，比如预览、标签和对话框里的文件信息。Right Folder 只做“跳过去”，免费、开源。"
       }
     },
     {
       "@type": "Question",
-      "name": "How do I make a Save dialog open in my Finder folder?",
+      "name": "怎么让保存对话框打开我在 Finder 里开着的文件夹？",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "With Right Folder running, the folder open in Finder is listed first beside the dialog. Click it, or press ⌃⌥J."
+        "text": "Right Folder 在运行时，Finder 里开着的那个文件夹排在对话框旁边面板的第一位。点它，或按 ⌃⌥J。"
       }
     },
     {
       "@type": "Question",
-      "name": "Why does it need Accessibility?",
+      "name": "为什么它需要辅助功能权限？",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "To notice an Open or Save dialog, read which folder each Finder window shows, and press ⇧⌘G in the dialog when you pick a folder. Nothing else: no Automation, Full Disk Access, Input Monitoring or Screen Recording. The details are in SECURITY.md."
+        "text": "为了察觉打开／保存对话框出现、读取每个 Finder 窗口显示哪个文件夹、以及在你选文件夹时向对话框按 ⇧⌘G。没有别的：不用自动化、完全磁盘访问、输入监控或屏幕录制。细节在 SECURITY.md。"
       }
     },
     {
       "@type": "Question",
-      "name": "Does it work in every app?",
+      "name": "所有应用都能用吗？",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "In apps that use the standard macOS Open and Save dialogs, which is nearly all of them, as sheets or windows. Apps with their own file browser aren't recognized. If one you use is missed, say which."
+        "text": "用 macOS 标准打开／保存对话框的应用都能用，sheet 或独立窗口都行，几乎所有应用都是这样。自带文件浏览器的应用认不出来。如果你常用的应用被漏掉，告诉我们。"
       }
     },
     {
       "@type": "Question",
-      "name": "Why do I allow it again after an update?",
+      "name": "为什么更新之后要重新授权？",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "Each release is signed for that exact build, and macOS ties Accessibility to it, so no other program can borrow the permission by pretending to be Right Folder. Remove the old entry with – in Privacy & Security → Accessibility, then allow the new one."
+        "text": "每个发布版都只针对那个确切的构建签名，macOS 把辅助功能权限绑在它上面，别的程序没法假装成 Right Folder 来借用。在隐私与安全性 → 辅助功能里用 – 删掉旧条目，再授权新的。"
       }
     }
   ]
@@ -416,8 +418,8 @@
   <main class="glass">
     <div class="edge" aria-hidden="true"></div>
     <div class="content">
-      <nav class="bar" aria-label="Site">
-        <a class="label" href="https://github.com/stanczykwyatt/right-folder/releases/tag/v0.1.0">right folder · v0.1<span class="new"> · what's new</span></a>
+      <nav class="bar" aria-label="站点">
+        <a class="label" href="https://github.com/stanczykwyatt/right-folder/releases/tag/v0.1.0">right folder · v0.1<span class="new"> · 更新了什么</span></a>
         <a class="label" href="https://github.com/stanczykwyatt/right-folder">github ↗</a>
       </nav>
 
@@ -426,9 +428,9 @@
           <img class="icon" src="icon.png" alt="" width="76" height="76">
           <h1>Right Folder</h1>
         </div>
-        <p class="lede">The folder's open in Finder, and the Save dialog starts in Documents anyway. Right Folder puts your Finder folders, recent folders and favorites beside every Open and Save dialog. One click, or ⌃⌥J, and it's there.</p>
+        <p class="lede">文件夹明明开在 Finder 里，保存对话框却还停在“文稿”。Right Folder 把 Finder 里开着的文件夹、最近用过的和你的收藏放到每个打开／保存对话框旁边。点一下，或按 ⌃⌥J，就到了。</p>
 
-        <div class="demo is-dialog is-panel" role="img" aria-label="Demo: in a writing app, a Save sheet opens in Documents. Right Folder's panel appears beside it, listing Drafts open in Finder, Lab Notes and Reading as favorites, and Figures as recent. Control-Option-J sends the sheet to Drafts, then a click sends it to Lab Notes, and the note is saved there.">
+        <div class="demo is-dialog is-panel" role="img" aria-label="演示：在写作软件里弹出保存面板，默认在“文稿”。Right Folder 的面板出现在旁边，列出 Finder 里打开的 Drafts、收藏的 Lab Notes 和 Reading、以及最近的 Figures。按 ⌃⌥J 面板跳到 Drafts，再点一下跳到 Lab Notes，笔记就保存在那里。">
           <div class="desk" aria-hidden="true">
             <div class="menubar">
               <svg viewBox="0 0 18 18">
@@ -462,66 +464,68 @@
         </div>
 
         <div class="actions">
-          <a class="button solid" href="https://github.com/stanczykwyatt/right-folder/releases/latest/download/Right-Folder.zip">Download for Mac</a>
+          <a class="button solid" href="https://github.com/stanczykwyatt/right-folder/releases/latest/download/Right-Folder.zip">下载 Mac 版</a>
           <a class="button" href="https://github.com/stanczykwyatt/right-folder">
             <svg class="star" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.4l1.95 4.02 4.43.6-3.23 3.08.79 4.4L8 11.38 4.06 13.5l.79-4.4L1.62 6.02l4.43-.6z"/></svg>
-            Star on GitHub
+            在 GitHub 上加星
           </a>
         </div>
-        <p class="thanks" id="thanks" hidden>Thanks for downloading! If it saves you some clicking, a <a href="https://github.com/stanczykwyatt/right-folder">star on GitHub</a> helps other people find it.</p>
-        <p class="label">free · open source · macos 14+ · a free default folder x alternative · no internet access</p>
+        <p class="thanks" id="thanks" hidden>谢谢下载！如果它帮你少点了几下，<a href="https://github.com/stanczykwyatt/right-folder">在 GitHub 上点个星</a> 能让更多人找到它。</p>
+        <p class="label">免费 · 开源 · macos 14+ · Default Folder X 的免费替代 · 不联网</p>
       </section>
 
       <section class="section" aria-labelledby="what-title">
-        <h2 id="what-title">What you get</h2>
-        <img class="shot" src="screenshot-dark.png" width="880" height="520" alt="A Save dialog in a writing app, with Right Folder's panel beside it: Drafts and Downloads open in Finder, four favorites including one on an external drive, one in iCloud Drive and one on a network share, and two recent folders, each with a pin button." loading="lazy">
+        <h2 id="what-title">你能得到什么</h2>
+        <img class="shot" src="screenshot-dark.png" width="880" height="520" alt="写作软件的保存对话框，旁边是 Right Folder 的面板：Finder 里打开的 Drafts 和 Downloads、四个收藏（其中一个在外置硬盘、一个在 iCloud 云盘、一个在网络共享上）、以及两个最近的文件夹，每行都有 pin 按钮。" loading="lazy">
         <ul class="verdicts">
-          <li class="key"><b>Folders open in Finder</b>, front window first, beside every Open and Save dialog, sheet or window, in any app that uses the standard ones.</li>
-          <li><b>Favorites</b> you pin with one click. They follow a folder when you rename or move it.</li>
-          <li><b>Recent folders</b>: ones you jumped to, and the one open in Finder when a dialog appeared. Turn it off and the list is cleared.</li>
-          <li class="key"><b>⌃⌥J steps through them</b>, and ⌃⌥⇧J goes back. The shortcut exists only while a dialog is open.</li>
-          <li><b>iCloud Drive, drives and network shares</b>, named the way Finder names them. One that isn't connected is marked, never waited on.</li>
+          <li class="key"><b>Finder 里开着的文件夹</b>，最前面的窗口排最前，出现在每个打开／保存对话框旁边——sheet 或独立窗口、任何用标准对话框的应用都行。</li>
+          <li><b>收藏</b>：点一下就 pin 住。文件夹被改名或移动后，收藏会跟着走。</li>
+          <li><b>最近文件夹</b>：你跳转过的，以及对话框出现时 Finder 里开着的那些。关掉这个功能，列表会清空。</li>
+          <li class="key"><b>⌃A…⌃L 直接选前九个文件夹</b>，行上印着对应的键；一屏九行，更长的列表滚动。</li>
+          <li><b>搜索框里可以打路径</b>：以 <code>/</code> 或 <code>~</code> 开头，边打边列出里面的文件夹，<b>Tab</b> 补全并进入下一层，<b>⇧Tab</b> 回上一层，Return 直接跳过去。</li>
+          <li class="key"><b>⌃⌥J 逐个跳</b>，⌃⌥⇧J 往回跳。这个快捷键只在对话框打开时存在。</li>
+          <li><b>iCloud 云盘、外置硬盘和网络共享</b>，按 Finder 的叫法显示。没连上的会标明，绝不干等。</li>
         </ul>
       </section>
 
       <section class="section" aria-labelledby="private-title">
-        <h2 id="private-title">What it never does</h2>
+        <h2 id="private-title">它从不做什么</h2>
         <ul class="verdicts">
-          <li><b>Read what you type.</b> No keyboard monitor; macOS tells it only that ⌃⌥J was pressed.</li>
-          <li><b>Read your windows.</b> Only whether the window in front is an Open or Save dialog, from its role and identifier, never its title or text.</li>
-          <li class="key"><b>Look in your folders.</b> It knows folder paths and checks a folder exists, without listing it or opening a file.</li>
-          <li><b>Click Save for you.</b> Keys go only to the dialog's app, and Return only to its Go to Folder field.</li>
-          <li><b>Go online.</b> No network code and no entitlements at all, checked by CI on every build.</li>
+          <li><b>读你输入的内容。</b>没有键盘监听；macOS 只告诉它 ⌃⌥J 被按了。⌃A…⌃L 也是在它自己的搜索框里读的。</li>
+          <li><b>读你的窗口。</b>只看前台窗口是不是打开／保存对话框（role 和 identifier），从不读标题或正文。</li>
+          <li class="key"><b>翻你的文件夹。</b>它知道文件夹路径、检查文件夹是否存在；只有你在搜索框里打路径时，才读你正在打的那一层目录名，用来补全，且不保存。</li>
+          <li><b>替你点“保存”。</b>按键只送到对话框所属的应用，Return 只送给它的“前往文件夹”输入框。</li>
+          <li><b>联网。</b>没有网络代码，也没有任何 entitlement，每次构建都由 CI 检查。</li>
         </ul>
       </section>
 
       <section class="section" aria-labelledby="faq-title">
-        <h2 id="faq-title">Questions</h2>
+        <h2 id="faq-title">常见问题</h2>
         <details>
-          <summary>Is it a free Default Folder X alternative?</summary>
-          <p>For the core of it, yes: the folders open in Finder, recent folders and favorites, a click away in every Open and Save dialog. Default Folder X does much more, like previews, tags and file info in the dialog. Right Folder does the jumping, for free, with its source open.</p>
+          <summary>它是免费的 Default Folder X 替代吗？</summary>
+          <p>核心功能上是：Finder 里开着的文件夹、最近的文件夹和收藏，在每个打开／保存对话框里一键可达。Default Folder X 做得更多，比如预览、标签和对话框里的文件信息。Right Folder 只做“跳过去”，免费、开源。</p>
         </details>
         <details>
-          <summary>How do I make a Save dialog open in my Finder folder?</summary>
-          <p>With Right Folder running, the folder open in Finder is listed first beside the dialog. Click it, or press <code>⌃⌥J</code>.</p>
+          <summary>怎么让保存对话框打开我在 Finder 里开着的文件夹？</summary>
+          <p>Right Folder 在运行时，Finder 里开着的那个文件夹排在对话框旁边面板的第一位。点它，或按 <code>⌃⌥J</code>。</p>
         </details>
         <details>
-          <summary>Why does it need Accessibility?</summary>
-          <p>To notice an Open or Save dialog, read which folder each Finder window shows, and press <code>⇧⌘G</code> in the dialog when you pick a folder. Nothing else: no Automation, Full Disk Access, Input Monitoring or Screen Recording. <a href="https://github.com/stanczykwyatt/right-folder/blob/main/SECURITY.md">The details are in SECURITY.md</a>.</p>
+          <summary>为什么它需要辅助功能权限？</summary>
+          <p>为了察觉打开／保存对话框出现、读取每个 Finder 窗口显示哪个文件夹、以及在你选文件夹时向对话框按 <code>⇧⌘G</code>。没有别的：不用自动化、完全磁盘访问、输入监控或屏幕录制。<a href="https://github.com/stanczykwyatt/right-folder/blob/main/SECURITY.md">细节在 SECURITY.md</a>。</p>
         </details>
         <details>
-          <summary>Does it work in every app?</summary>
-          <p>In apps that use the standard macOS Open and Save dialogs, which is nearly all of them, as sheets or windows. Apps with their own file browser aren't recognized. If one you use is missed, <a href="https://github.com/stanczykwyatt/right-folder/issues/new?template=bug.yml">say which</a>.</p>
+          <summary>所有应用都能用吗？</summary>
+          <p>用 macOS 标准打开／保存对话框的应用都能用，sheet 或独立窗口都行，几乎所有应用都是这样。自带文件浏览器的应用认不出来。如果你常用的应用被漏掉，<a href="https://github.com/stanczykwyatt/right-folder/issues/new?template=bug.yml">告诉我们</a>。</p>
         </details>
         <details>
-          <summary>Why do I allow it again after an update?</summary>
-          <p>Each release is signed for that exact build, and macOS ties Accessibility to it, so no other program can borrow the permission by pretending to be Right Folder. Remove the old entry with <code>–</code> in Privacy &amp; Security → Accessibility, then allow the new one.</p>
+          <summary>为什么更新之后要重新授权？</summary>
+          <p>每个发布版都只针对那个确切的构建签名，macOS 把辅助功能权限绑在它上面，别的程序没法假装成 Right Folder 来借用。在隐私与安全性 → 辅助功能里用 <code>–</code> 删掉旧条目，再授权新的。</p>
         </details>
       </section>
 
       <footer class="foot">
-        <p>Also free: <a href="https://stanczykwyatt.github.io/show-desktop/">Show Desktop</a>, <a href="https://stanczykwyatt.github.io/copy-2fa/">Copy 2FA</a>, <a href="https://stanczykwyatt.github.io/who-stole-my-focus/">Who Stole My Focus</a>, <a href="https://stanczykwyatt.github.io/ai-footprint/">AI Footprint</a>, <a href="https://stanczykwyatt.github.io/memo-export/">Memo Export</a>, <a href="https://stanczykwyatt.github.io/podcast-export/">Podcast Export</a>, <a href="https://stanczykwyatt.github.io/reading-list-export/">Reading List Export</a>, <a href="https://stanczykwyatt.github.io/unblock-eject/">Unblock Eject</a>, <a href="https://stanczykwyatt.github.io/next-departures/">Next Departures</a>, <a href="https://stanczykwyatt.github.io/tonecap/">Tonecap</a>, <a href="https://stanczykwyatt.github.io/scilook/">SciLook</a>, <a href="https://stanczykwyatt.github.io/who-stole-my-focus-windows/">Who Stole My Focus for Windows</a>, <a href="https://stanczykwyatt.github.io/mulligan/">mulligan</a>, <a href="https://stanczykwyatt.github.io/symbolhop/">symbolhop</a>, <a href="https://stanczykwyatt.github.io/brainhound/">brainhound</a>, <a href="https://stanczykwyatt.github.io/dropslice/">dropslice</a> and <a href="https://stanczykwyatt.github.io/openfume/">Openfume</a>.</p>
-        <p>Right Folder collects no data, and this site has no cookies or tracking. MIT License. Not affiliated with Apple or St. Clair Software; Default Folder X is a trademark of St. Clair Software, named only to say what this is an alternative to. Apple, Mac, macOS, Finder and iCloud are trademarks of Apple Inc. The app, folders and files in the demo are made up.</p>
+        <p>同样免费的还有：<a href="https://stanczykwyatt.github.io/show-desktop/">Show Desktop</a>、<a href="https://stanczykwyatt.github.io/copy-2fa/">Copy 2FA</a>、<a href="https://stanczykwyatt.github.io/who-stole-my-focus/">Who Stole My Focus</a>、<a href="https://stanczykwyatt.github.io/ai-footprint/">AI Footprint</a>、<a href="https://stanczykwyatt.github.io/memo-export/">Memo Export</a>、<a href="https://stanczykwyatt.github.io/podcast-export/">Podcast Export</a>、<a href="https://stanczykwyatt.github.io/reading-list-export/">Reading List Export</a>、<a href="https://stanczykwyatt.github.io/unblock-eject/">Unblock Eject</a>、<a href="https://stanczykwyatt.github.io/next-departures/">Next Departures</a>、<a href="https://stanczykwyatt.github.io/tonecap/">Tonecap</a>、<a href="https://stanczykwyatt.github.io/scilook/">SciLook</a>、<a href="https://stanczykwyatt.github.io/who-stole-my-focus-windows/">Who Stole My Focus for Windows</a>、<a href="https://stanczykwyatt.github.io/mulligan/">mulligan</a>、<a href="https://stanczykwyatt.github.io/symbolhop/">symbolhop</a>、<a href="https://stanczykwyatt.github.io/brainhound/">brainhound</a>、<a href="https://stanczykwyatt.github.io/dropslice/">dropslice</a> 和 <a href="https://stanczykwyatt.github.io/openfume/">Openfume</a>。</p>
+        <p>Right Folder 不收集任何数据，这个站点没有 cookie，也没有埋点。MIT 许可。与 Apple 或 St. Clair Software 没有隶属关系；Default Folder X 是 St. Clair Software 的商标，此处提及仅为说明本应用是它的替代方案。Apple、Mac、macOS、Finder 和 iCloud 是 Apple Inc. 的商标。演示中的应用、文件夹和文件都是虚构的。</p>
       </footer>
     </div>
   </main>

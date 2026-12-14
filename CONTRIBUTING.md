@@ -1,41 +1,41 @@
-# Contributing
+# 参与贡献
 
-Thanks for helping out! Bug reports, ideas and pull requests are all welcome.
+谢谢帮忙！bug 报告、想法和 pull request 都欢迎。
 
-## Reporting a dialog it missed
+## 报告一个它没认出来的对话框
 
-If an app's Open or Save dialog doesn't get the panel, or a folder click doesn't move it, open a [bug report](https://github.com/stanczykwyatt/right-folder/issues/new?template=bug.yml) with the app's name and version, your macOS version, and whether the dialog was a sheet or its own window. Please don't paste the paths of your folders: describe them instead, like "a folder on a network share" or "a folder in iCloud Drive with an accent in its name".
+如果某个应用的打开／保存对话框没有出现面板，或者点文件夹对话框不动，请[开一个 bug 报告](https://github.com/stanczykwyatt/right-folder/issues/new?template=bug.yml)，写上应用名和版本、你的 macOS 版本、以及那个对话框是 sheet 还是独立窗口。请不要贴出你的文件夹路径：描述一下就行，比如“网络共享上的一个文件夹”或“iCloud 云盘里名字带重音的文件夹”。
 
-The most helpful thing for a missed dialog is what Accessibility says about it. With the dialog open, Accessibility Inspector (it comes with Xcode, under Xcode → Open Developer Tool) shows the window's **Role**, **Subrole** and **Identifier**. Those three are all Right Folder looks at.
+对没认出来的对话框，最有用的信息是辅助功能对它的描述。对话框打开时，用辅助功能检查器（Accessibility Inspector，随 Xcode 提供，在 Xcode → Open Developer Tool 里）可以看到窗口的 **Role**、**Subrole** 和 **Identifier**。Right Folder 只看这三样。
 
-## Getting started
+## 开始
 
-You need macOS 14 or later and Swift 6 (Xcode 16 or the Command Line Tools).
+需要 macOS 14 或更高，以及 Swift 6（Xcode 16 或命令行工具）。
 
 ```bash
-swift test                # run the tests
-scripts/build-app.sh      # build "Right Folder.app" into ./build
+swift test                # 跑测试
+scripts/build-app.sh      # 构建 "Right Folder.app" 到 ./build
 open "build/Right Folder.app"
 ```
 
-Telling dialogs from other windows, cleaning up and naming folder paths, the recent and favorite folders, what the panel lists and in what order, where it sits beside a dialog, the steps of a jump and all the wording live in `Sources/FolderCore`, with tests in `Tests/FolderCoreTests`. Those tests use window data shaped like what Accessibility reports, including the role, subrole and identifier read from real, never-shown Open and Save panels, made-up folders and volumes, and a made-up dialog that acts out every way a jump can go wrong. Changes to how dialogs are recognized belong in `Dialogs.swift`, with a test that describes the window.
+把对话框和其他窗口区分开、清洗并命名文件夹路径、最近与收藏、面板列什么和按什么顺序列、面板摆在对话框哪一侧、一次跳转的各个步骤，以及所有文案，都在 `Sources/FolderCore`，测试在 `Tests/FolderCoreTests`。这些测试用的是按辅助功能报告的形状构造的窗口数据（包括从真实但从未显示的打开／保存面板里读到的 role、subrole 和 identifier）、虚构的文件夹和卷，以及一个把跳转各种失败方式都演一遍的虚构对话框。改动“怎么认出对话框”的逻辑属于 `Dialogs.swift`，要配一个描述窗口的测试。
 
-The menu bar app, the panel, the menu and the window are in `Sources/RightFolder`, tested in `Tests/RightFolderTests` with made-up folders and dialogs, and windows that are never shown. `Navigator.swift` is the only file that sends keys or changes anything in another app. No test sends a key, opens a dialog, reads your Finder windows or puts anything on screen.
+状态栏应用、面板、菜单和窗口在 `Sources/RightFolder`，用虚构的文件夹和对话框、以及从不显示的窗口在 `Tests/RightFolderTests` 里测试。`Navigator.swift` 是唯一会发送按键或改动别的应用的文件。任何测试都不发按键、不打开对话框、不读你的 Finder 窗口、也不把任何东西放到屏幕上。
 
-To redraw the art: `swift scripts/make-icon.swift`, `swift scripts/make-art.swift`, and `SCREENSHOT_DIR=docs swift test --filter Window` for the screenshots.
+重新生成图：`swift scripts/make-icon.swift`、`swift scripts/make-art.swift`，截图用 `SCREENSHOT_DIR=docs swift test --filter Window`。
 
-## Ground rules
+## 底线
 
-- **No network access, ever.** Pull requests that add networking, analytics or update checks won't be merged.
-- **Folder paths only.** Never list a folder, open a file, or read what's in a window beyond the role, subrole and identifier that say it's a dialog.
-- **Never see what's typed.** No event taps, keyboard monitors or global shortcuts that stay registered when no dialog is open.
-- **Keys go to the dialog's app alone,** and Return only to the Go to Folder field.
-- **Least access.** No entitlements, and no new permissions without a very good reason.
-- **No new dependencies** without a very good reason. The app has none today, which keeps it easy to audit.
-- **Made-up folders only** in screenshots, art, tests and bug reports.
-- Run `swift test` before opening a pull request, and add tests for changes to `FolderCore`.
-- Keep commits small, with a short message saying what changed and why.
+- **永不联网。** 加网络、埋点或更新检查的 pull request 不会合并。
+- **只要文件夹路径。** 绝不列文件夹内容、不打开文件、不读窗口里超出 role/subrole/identifier 之外的东西——那三样只是用来判断“这是对话框”。
+- **绝不看你输入的内容。** 不用事件监听、键盘监控，也不注册在没有对话框时仍然生效的全局快捷键。
+- **按键只送到对话框所属的应用，** Return 只送给“前往文件夹”输入框。
+- **最小权限。** 不加 entitlement，除非有非常好的理由，否则不申请新权限。
+- **不加新依赖**，除非有非常好的理由。目前一个依赖都没有，这让它容易审计。
+- **只用虚构的文件夹**出现在截图、图、测试和 bug 报告里。
+- 开 pull request 之前跑 `swift test`；改 `FolderCore` 要补测试。
+- 提交要小，信息一句话说清改了什么、为什么。
 
-## Security issues
+## 安全问题
 
-Please don't open public issues for vulnerabilities. See [SECURITY.md](SECURITY.md).
+请不要为漏洞开公开 issue，见 [SECURITY.md](SECURITY.md)。
