@@ -7,8 +7,8 @@
 - 分支/worktree：`feature/panel-quick-keys-paths` @ `~/work/Folder/right-folder-quick-keys`（base=develop 6637470，已并入 develop 的文档提交）
 - 实际结果：四项需求全部落地。`swift test` 231/231 全绿（新增 48 例），真实应用（固定证书签名）里 Tab / ⇧Tab / ⌃S / Return 全部跑通，`zoxide query -l` 出现跳转路径。
 - 阻塞：无。
-- 遗留（非阻塞）：`docs/` 下的静态网站（`index.html`、`usage-guide.html`）仍是英文，未在本次范围内。
-- 下一步：审阅分支 → 需要时合并进 develop（未授权前不执行）。
+- 遗留（非阻塞）：无。`docs/index.html` 首页已中文化（`usage-guide.html` 本就是中文），仓库文档全部为中文。
+- 下一步：审阅分支 → 需要时合并进 develop（未授权前不执行）。另一台机器上的安装测试清单见回执末尾。
 
 ## 交接摘要
 
