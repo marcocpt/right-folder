@@ -89,13 +89,16 @@ final class SearchViewTests: XCTestCase {
         try? image.representation(using: .png, properties: [:])?.write(to: url)
     }
 
-    func testTheListReportsTheRowsItShows() {
-        // The keys work off this report, so the panel must hand the model the rows it draws.
-        let model = Gallery.model()
-        _ = render(JumpView(model: model, tint: WindowTests.blue), size: NSSize(width: 268, height: 620))
-        XCTAssertFalse(model.visibleListPaths.isEmpty, "the list reports the rows it can see")
-        XCTAssertEqual(Set(model.visibleListPaths), Set(model.list.all.map(\.path)))
-        XCTAssertEqual(model.quickKeys[model.list.cycle[0]], "a", "and the first row on screen takes the first key")
+    func testScrollingMovesTheListWindow() {
+        // Nine slots; scrolling swaps the rows under the keys instead of moving the keys.
+        let extra = ["Notes", "Papers", "Photos", "Archive", "Teaching"].map { Gallery.home + "/Documents/" + $0 }
+        let system = FakeSystem(folders: Set(Gallery.folders + extra))
+        let model = Gallery.model(favorites: Gallery.favorites + extra, system: system)
+        let size = NSSize(width: 268, height: 620)
+        let top = render(JumpView(model: model, tint: WindowTests.blue), size: size)
+        XCTAssertTrue(model.scrollList(byRows: 2))
+        let scrolled = render(JumpView(model: model, tint: WindowTests.blue), size: size)
+        XCTAssertNotEqual(signature(top), signature(scrolled), "the rows moved under the keys")
     }
 
     func testTheListHighlightsTheChosenRow() {

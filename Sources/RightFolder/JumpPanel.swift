@@ -177,18 +177,13 @@ struct JumpView: View {
     var tint = Color.accentColor
 
     static let width: CGFloat = 268
-    /// How many folders the panel shows at once. Nine, so every quick key has a row on screen; a
-    /// longer list scrolls rather than making the panel taller.
+    /// How many folders the panel shows at once: one screen slot per quick key. A longer list
+    /// scrolls by whole rows rather than making the panel taller.
     static let visibleRows = 9
     /// A row and the space under it.
     static let rowHeight: CGFloat = 40
     /// A section title and the space around it.
     static let sectionHeight: CGFloat = 23
-    /// The list's own scrolling coordinates, for working out which rows are on screen.
-    private static let listSpace = "right-folder-list"
-
-    /// Where each row is drawn in the list, as it scrolls.
-    @State private var rowFrames: [String: CGRect] = [:]
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -220,54 +215,31 @@ struct JumpView: View {
         .applyContentHeightChange(onQuery: model.searchText, rows: model.searchActive ? model.rowCount : model.list.all.count, note: model.message, action: onContentHeightChanged)
     }
 
-    /// How tall the list may grow: nine rows plus the titles above them, then it scrolls.
+    /// How tall a list may grow: nine rows, then it scrolls. Search results add their title line.
     private func viewport(rows: Int, sections: Int) -> CGFloat {
         let shown = CGFloat(min(rows, Self.visibleRows))
         return shown * Self.rowHeight + CGFloat(sections) * Self.sectionHeight + 8
     }
 
-    /// How many of the three section titles the panel is showing.
-    private var filledSections: Int {
-        [model.list.finder, model.list.favorites, model.list.recents].filter { !$0.isEmpty }.count
-    }
-
-    /// The folders, scrolling when there are more than fit. The quick keys and the highlight follow
-    /// what's on screen: scrolling to other rows moves the keys with them, and picking one never
-    /// scrolls the list.
+    /// The folders, one screen slot per quick key. The rows move under the keys, never the other
+    /// way round: the first row on screen always takes the first key. The list moves by whole rows
+    /// (the panel's hosting view turns the wheel and trackpad into row steps), so a row never lands
+    /// half on screen.
     private var list: some View {
-        ScrollViewReader { proxy in
-            ScrollView {
-                VStack(alignment: .leading, spacing: 2) {
-                    section(.finder, model.list.finder)
-                    section(.favorite, model.list.favorites)
-                    section(.recent, model.list.recents)
-                }
-                .padding(.horizontal, 6)
-                .padding(.bottom, 6)
+        let rows = model.visibleListRows
+        return VStack(alignment: .leading, spacing: 2) {
+            ForEach(rows.indices, id: \.self) { index in
+                folderRow(
+                    rows[index],
+                    key: model.quickKeys[rows[index].path],
+                    selected: rows[index].path == model.selectedListPath
+                )
             }
-            .coordinateSpace(name: Self.listSpace)
-            .frame(maxHeight: viewport(rows: model.list.all.count, sections: filledSections))
-            .onPreferenceChange(ListRowFramesKey.self) { frames in
-                rowFrames = frames
-                reportOnScreenRows()
-            }
-            .applyListRevealChange(on: model.listReveal) { _ in
-                // ↑/↓ moved the highlight: bring the row into view. Quick keys never come here,
-                // which is what keeps them from scrolling the list.
-                if let path = model.listSelection { proxy.scrollTo(path, anchor: .center) }
-            }
+            Spacer(minLength: 0)
         }
-    }
-
-    /// Tells the model which rows are on screen, so the quick keys stand for them. The window is
-    /// the height the list is capped at: a shorter list shows every row, and a longer one scrolls
-    /// inside it.
-    private func reportOnScreenRows() {
-        guard !rowFrames.isEmpty else { return }
-        let height = viewport(rows: model.list.all.count, sections: filledSections)
-        let viewport = CGRect(x: 0, y: 0, width: Self.width, height: height)
-        let paths = QuickKeys.onScreen(model.list.all.map(\.path), frames: rowFrames, viewport: viewport)
-        assumeMainActor { model.setVisibleListPaths(paths) }
+        .padding(.horizontal, 6)
+        .padding(.bottom, 6)
+        .frame(height: viewport(rows: model.list.all.count, sections: 0), alignment: .top)
     }
 
     private var header: some View {
@@ -456,26 +428,6 @@ struct JumpView: View {
         .padding(.bottom, 10)
     }
 
-    @ViewBuilder
-    private func section(_ source: FolderEntry.Source, _ entries: [FolderEntry]) -> some View {
-        if !entries.isEmpty {
-            Text(Describe.section(source))
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
-                .padding(.horizontal, 6)
-                .padding(.top, 6)
-                .padding(.bottom, 1)
-            ForEach(entries) { entry in
-                folderRow(entry, key: model.quickKeys[entry.path], selected: entry.path == model.selectedListPath)
-                    .id(entry.path)
-                    .background(GeometryReader { geometry in
-                        let frame = geometry.frame(in: .named(Self.listSpace))
-                        Color.clear.preference(key: ListRowFramesKey.self, value: [entry.path: frame])
-                    })
-            }
-        }
-    }
-
     private var footer: some View {
         HStack(spacing: 4) {
             if model.searchMode == .path {
@@ -548,30 +500,42 @@ final class JumpWindow: NSPanel {
     }
 }
 
-/// Where each list row is drawn, in the list's own scrolling coordinates.
-private struct ListRowFramesKey: PreferenceKey {
-    static var defaultValue: [String: CGRect] = [:]
-    static func reduce(value: inout [String: CGRect], nextValue: () -> [String: CGRect]) {
-        value.merge(nextValue(), uniquingKeysWith: { _, latest in latest })
-    }
-}
+/// Takes clicks without needing to be focused first, and turns the wheel and trackpad into whole
+/// row steps so the list never lands between rows. The panel's own search results are a scroll
+/// view, which handles its own scrolling before the event reaches this view.
+final class ClickThroughHostingView<Content: View>: NSHostingView<Content> {
+    /// Moves the list by rows; returns whether the list took the scroll.
+    var onScrollRows: (@MainActor (Int) -> Bool)?
+    /// Points scrolled on a trackpad that don't make up a row yet.
+    private var scrollRemainder: CGFloat = 0
 
-/// Fires when ↑/↓ moved the list's highlight, bridging the macOS 13 and 14 `onChange` signatures.
-struct ListRevealChange: ViewModifier {
-    let reveal: Int
-    let action: @MainActor (Int) -> Void
-    func body(content: Content) -> some View {
-        if #available(macOS 14, *) {
-            content.onChange(of: reveal) { _, new in action(new) }
-        } else {
-            content.onChange(of: reveal) { new in action(new) }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    override func scrollWheel(with event: NSEvent) {
+        guard let onScrollRows else {
+            super.scrollWheel(with: event)
+            return
         }
-    }
-}
-
-extension View {
-    func applyListRevealChange(on reveal: Int, action: @escaping @MainActor (Int) -> Void) -> some View {
-        modifier(ListRevealChange(reveal: reveal, action: action))
+        if event.hasPreciseScrollingDeltas {
+            scrollRemainder += -event.scrollingDeltaY
+            var handled = false
+            while abs(scrollRemainder) >= JumpView.rowHeight {
+                let step = scrollRemainder > 0 ? 1 : -1
+                scrollRemainder -= CGFloat(step) * JumpView.rowHeight
+                handled = assumeMainActor { onScrollRows(step) } || handled
+            }
+            if !handled {
+                scrollRemainder = 0
+                super.scrollWheel(with: event)
+            }
+        } else {
+            let rows = Int((-event.scrollingDeltaY).rounded())
+            guard rows != 0 else {
+                super.scrollWheel(with: event)
+                return
+            }
+            if !assumeMainActor({ onScrollRows(rows) }) { super.scrollWheel(with: event) }
+        }
     }
 }
 
@@ -604,11 +568,6 @@ extension View {
     }
 }
 
-/// Takes clicks without needing to be focused first.
-final class ClickThroughHostingView<Content: View>: NSHostingView<Content> {
-    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-}
-
 @MainActor
 final class JumpPanelController {
     private let panel: JumpWindow
@@ -616,14 +575,17 @@ final class JumpPanelController {
     /// The last dialog frame, in Accessibility coordinates, used to keep resize from drifting.
     private var anchor: CGRect?
 
-    /// Tall enough for nine folders, the three section titles above them, and the panel's own
-    /// header, search box and footer. Anything longer scrolls inside that.
+    /// Tall enough for nine folders and the panel's own
+    /// header, search box and footer.
     static let maxHeight: CGFloat = 620
     /// Even with one folder, give the panel room to be useful while searching.
     static let minHeight: CGFloat = 240
 
     init(view: JumpView) {
         host = ClickThroughHostingView(rootView: view)
+        // The wheel and trackpad move the list by whole rows. Search results are a scroll view and
+        // take their own scrolling before this is reached.
+        host.onScrollRows = { rows in view.model.scrollList(byRows: rows) }
         panel = JumpWindow(contentRect: NSRect(x: 0, y: 0, width: JumpView.width, height: 200), styleMask: [.nonactivatingPanel, .borderless], backing: .buffered, defer: true)
         panel.becomesKeyOnlyIfNeeded = true
         panel.isFloatingPanel = true

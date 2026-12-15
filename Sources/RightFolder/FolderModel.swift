@@ -67,14 +67,11 @@ final class FolderModel: ObservableObject {
     @Published private(set) var pathResults: [FolderEntry] = []
     @Published private(set) var searchSelection = 0
     /// The row ↑/↓ last picked in the panel's list, which the list shows highlighted. Nil means
-    /// the first folder on screen is highlighted until a key says otherwise.
+    /// the first row on screen is highlighted until a key says otherwise.
     @Published private(set) var listSelection: String?
-    /// Goes up each time ↑/↓ moves the highlight, so the panel scrolls to it. Quick keys don't
-    /// touch it: picking a folder with a key must never scroll the list.
-    @Published private(set) var listReveal = 0
-    /// The list's rows the panel can see right now, in the order it shows them. The panel reports
-    /// them as the list scrolls; the quick keys stand for these, not for rows scrolled out of view.
-    @Published private(set) var visibleListPaths: [String] = []
+    /// The first row the panel shows. The list moves by whole rows, one screen slot per quick key,
+    /// so the first row on screen always takes the first key. Indexes into `list.all`.
+    @Published private(set) var listTopRow = 0
     /// The folder a jump is on its way to.
     @Published private(set) var jumping: String?
     /// What went wrong with the last jump, shown in the panel until the next one.
@@ -156,6 +153,10 @@ final class FolderModel: ObservableObject {
             usage: usage, now: Date()
         )
         rerunSearch()
+        // A folder removed above the window would otherwise leave it past the end, and the list
+        // would draw fewer rows than it has room for.
+        let count = min(list.all.count, QuickKeys.count)
+        listTopRow = min(max(listTopRow, 0), max(list.all.count - count, 0))
     }
 
     private func recordUsage(_ path: String, at now: Date = Date()) {
@@ -172,18 +173,27 @@ final class FolderModel: ObservableObject {
     var rowCount: Int { searchMode == .path ? pathResults.count : searchResults.count }
 
     /// The paths the nine quick keys pick, in the order the panel lists them. In the list, that's
-    /// the folders on screen, so scrolling to other rows moves the keys with them. Folders it
-    /// can't go to are left out, so a greyed-out one doesn't use up a key.
+    /// the rows on screen: the first row always takes the first key, and scrolling moves the rows
+    /// under keys that stay put. A row that can't be gone to keeps its key, so a key never stands
+    /// for a different row than the one drawn beside it.
     var quickPaths: [String] {
         if searchMode == .path { return pathResults.map(\.path) }
         if searchActive { return searchResults.filter { $0.entry.availability.canJump }.map(\.path) }
-        // Before the panel has reported its rows (no view yet), fall back to the top of the list.
-        guard !visibleListPaths.isEmpty else { return Array(list.cycle.prefix(QuickKeys.count)) }
-        return visibleListPaths.filter { path in list.entry(path)?.availability.canJump == true }
+        return visibleListRows.map(\.path)
     }
 
     /// Which key picks which folder right now.
     var quickKeys: [String: Character] { QuickKeys.assign(to: quickPaths) }
+
+    /// The list's rows, top to bottom. Every row takes a screen slot, including one that can't be
+    /// gone to, so a slot's key never stands for a different row than the one drawn in it.
+    var listRows: [FolderEntry] { list.all }
+
+    /// The rows the panel draws: one screen slot per quick key, starting at `listTopRow`. There are
+    /// never half rows, so the first row on screen is always the first key.
+    var visibleListRows: [FolderEntry] {
+        Array(list.all.dropFirst(listTopRow).prefix(QuickKeys.count))
+    }
 
     /// Sets the query and recomputes what the panel lists. A leading `/` or `~` makes it a path.
     func setSearch(_ text: String) {
@@ -315,13 +325,10 @@ final class FolderModel: ObservableObject {
         clearListSelection()
     }
 
-    /// A new dialog starts with nothing chosen but the first row on screen. The rows the panel last
-    /// reported stand: the list itself hasn't moved, and a new dialog keeps the panel's scroll
-    /// position. Clearing them would leave the quick keys on the top of the list while the panel
-    /// still shows the rows it had scrolled to.
+    /// A new dialog starts at the top of the list, with nothing chosen but the first row.
     private func clearListSelection() {
         listSelection = nil
-        listReveal = 0
+        listTopRow = 0
     }
 
     private func clearSearch() {
@@ -343,8 +350,12 @@ final class FolderModel: ObservableObject {
             message = GoTo.Failure.unavailable.message
             return
         }
-        // The row you picked stays highlighted, so the panel shows where the dialog went.
-        if list.cycle.contains(path) { listSelection = path }
+        // The row you picked stays highlighted, so the panel shows where the dialog went. A row
+        // picked from a search may be outside the list's window; bring it into view.
+        if let index = list.all.firstIndex(where: { $0.path == path }) {
+            listSelection = path
+            revealListRow(at: index)
+        }
         // If the search box has the keyboard, give it back to the dialog before sending any keys.
         yieldKeyboard()
         jumping = path
@@ -478,32 +489,65 @@ final class FolderModel: ObservableObject {
     }
 }
 
-// MARK: The list's highlight
+// MARK: The list's window and highlight
 
 extension FolderModel {
-    /// The folder the list shows as chosen: the one ↑/↓ last moved to, or the first one on screen.
+    /// The folder the list shows as chosen: the one ↑/↓ last moved to, or the first row on screen.
     var selectedListPath: String? {
-        let paths = list.cycle
-        guard !paths.isEmpty else { return nil }
-        if let listSelection, paths.contains(listSelection) { return listSelection }
-        return visibleListPaths.first { paths.contains($0) } ?? paths.first
+        let rows = list.all
+        guard !rows.isEmpty else { return nil }
+        if let listSelection, rows.contains(where: { $0.path == listSelection }) { return listSelection }
+        return visibleListRows.first?.path ?? rows.first?.path
     }
 
-    /// Told by the panel which rows it can see, as it scrolls. The quick keys follow the screen.
-    func setVisibleListPaths(_ paths: [String]) {
-        guard paths != visibleListPaths else { return }
-        visibleListPaths = paths
+    /// Scrolls the list by whole rows, as the panel's wheel and trackpad do. The window never
+    /// lands between rows, so the first row on screen always takes the first key. Scrolling lets
+    /// go of a highlight ↑/↓ made, and the first row on screen becomes the chosen one.
+    /// Returns whether the list took the scroll; search results scroll themselves.
+    @discardableResult
+    func scrollList(byRows rows: Int) -> Bool {
+        guard !searchActive else { return false }
+        let count = min(list.all.count, QuickKeys.count)
+        let maxTop = max(list.all.count - count, 0)
+        let next = min(max(listTopRow + rows, 0), maxTop)
+        guard next != listTopRow else { return true }
+        listTopRow = next
+        listSelection = nil
+        return true
     }
 
-    /// ↑/↓ through the list's folders. The panel scrolls to keep the highlight in view, which is
-    /// the arrow keys' job; a quick key picks without scrolling.
+    /// ↑/↓ through the list's folders. A row that can't be gone to is stepped over, and the list
+    /// moves one row at a time when the highlight would leave the screen, so the picked row is
+    /// always shown whole.
     func moveListSelection(by offset: Int) {
-        let paths = list.cycle
-        guard !paths.isEmpty else { return }
-        let current = selectedListPath.flatMap { paths.firstIndex(of: $0) } ?? 0
-        let next = min(max(current + offset, 0), paths.count - 1)
-        guard paths[next] != listSelection else { return }
-        listSelection = paths[next]
-        listReveal += 1
+        let rows = list.all
+        guard !rows.isEmpty else { return }
+        let current = selectedListPath.flatMap { path in rows.firstIndex { $0.path == path } } ?? 0
+        let step = offset > 0 ? 1 : -1
+        var index = current
+        var remaining = abs(offset)
+        while remaining > 0 {
+            let next = index + step
+            guard rows.indices.contains(next) else { return }
+            index = next
+            if rows[index].availability.canJump { remaining -= 1 }
+        }
+        let path = rows[index].path
+        if listSelection != path { listSelection = path }
+        revealListRow(at: index)
+    }
+
+    /// Moves the window just enough for the row to be on screen: at most one row per move, so a
+    /// press of ↓ with the highlight on the last row scrolls exactly one row.
+    private func revealListRow(at index: Int) {
+        guard !list.all.isEmpty else { return }
+        let count = min(list.all.count, QuickKeys.count)
+        if index < listTopRow {
+            listTopRow = index
+        } else if index >= listTopRow + count {
+            listTopRow = index - count + 1
+        }
+        let maxTop = max(list.all.count - count, 0)
+        listTopRow = min(max(listTopRow, 0), maxTop)
     }
 }

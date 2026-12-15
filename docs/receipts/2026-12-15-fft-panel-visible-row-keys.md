@@ -1,6 +1,8 @@
 # 完成回执 — fft-panel-visible-row-keys
 
-- **状态**: completed（速通 + 补齐完成；已提交当前 feature 分支，未合并 develop）
+> **已被取代**：2026-12-15 用户复核后改为固定九槽位（键位不随行滚、整行滚动、↑↓ 贴边跟随）。本回执里的可见行测量方案已从代码移除，最新回执见 `docs/receipts/2026-12-15-fft-panel-slot-keys.md`。
+
+- **状态**: superseded（速通 + 补齐完成；已提交当前 feature 分支，未合并 develop）
 - **完成时间**: 2026-12-15
 - **工作流**: feature-fast-track (fft)
 - **分支**: `feature/panel-quick-keys-paths`（worktree `~/work/Folder/right-folder-quick-keys`，上一任务的直接后续）

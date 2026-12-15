@@ -1,27 +1,29 @@
-# 持久任务入口：panel-visible-row-keys（列表可见行键位、高亮与二次 Return）
+# 持久任务入口：panel-visible-row-keys（列表九槽位键位、高亮与二次 Return）
 
 ## 看板
 
-- 任务：普通列表加高亮（↑↓ 移动、Return 跳转）；⌃A–⌃L 对应当前可见行且不滚动列表；跳转后向对话框再按一次 Return 完成选择。
-- 状态：completed（速通 + 补齐完成 + 真机补测与一处修复；改动已提交在 `feature/panel-quick-keys-paths` 分支，未合并 develop）
-- 分支/worktree：`feature/panel-quick-keys-paths` @ `~/work/Folder/right-folder-quick-keys`（沿用上一任务的专用 worktree，同一未合并 feature 的直接后续）
-- 实际结果：`swift test` 250/250 全绿（新增 19 例，四处红绿对照）。真机（固定证书签名）已验证：普通保存对话框 ↓×2 + Return 落第三行并完成保存；⌃S 命中第二可见行；**sheet 形态保存对话框**下面板拿到键盘，↓ 滚动后键位跟随可见行重排，⌃G 落点即该行文件夹并自动存储；新对话框保持滚动位置时，Return 落首个可见行（修复前会落到列表顶部）。
+- 任务：普通列表改成 Alfred 式九槽位（键位固定在屏幕槽位、整行滚动、↑↓ 贴边跟随）；跳转后向对话框再按一次 Return 完成选择。
+- 状态：completed（2026-12-15 按用户复核修订重做；改动在 `feature/panel-quick-keys-paths` 分支，未合并 develop）
+- 分支/worktree：`feature/panel-quick-keys-paths` @ `~/work/Folder/right-folder-quick-keys`（沿用上一任务的专用 worktree）
+- 实际结果：`swift test` 250/250 全绿。真机（固定证书）已验证：滚轮下 2 行、上 1 行都按整行走且右侧键位标签位置不动；↓×9 到边界时列表只滚 1 行、高亮留在最后一行；Return 落到高亮行并完成保存；滚动后 ⌃S 落到第二槽位；新 sheet 回到顶部；sheet 下键盘直达面板。
 - 阻塞：无。
-- 遗留（非阻塞）：无真机遗留。合并 develop / push / 删分支待用户明确授权。
-- 下一步：等待合并授权；合并前看一眼回执的“安全边界的变化”。
+- 遗留（非阻塞）：合并 develop / push / 删分支待用户明确授权。
+- 下一步：等待合并授权；合并前看回执“安全边界的变化”。
 
 ## 交接摘要
 
 ### 目标 / 边界
 
-见 `spec.md`（本目录）。用户两项决定：↑/↓ 移动高亮 + Return 跳转；跳转成功后向对话框再按一次 Return 完成选择（已知晓保存对话框里等同“存储”）。OUT：不改第一个 Return 的安全检查、不装监听、不改持久化、不加依赖/网络/entitlement。
+见 `spec.md`（本目录）。用户复核决定：固定九槽位；滚轮/触控板一次整行吸附；↑↓ 贴边只滚一行。OUT：不改搜索/路径结果、不改第一个 Return 的安全检查、不装监听、不改持久化、不加依赖/网络/entitlement。
 
 ### 关键决定
 
-1. 可见窗口由视图测量（行矩形 + 一屏封顶高度），`QuickKeys.onScreen` 纯逻辑挑选；模型只存结果。
-2. `listReveal` 只由 ↑/↓ 推动，快捷键不改它，所以快捷键永不滚动列表。
-3. 第二下 Return 是追加：第一下成功后，等焦点离开 Go to Folder、对话框仍在最前、焦点仍在对话框内部才按；等不到就不按。
-4. 新对话框只重置高亮（`listSelection` / `listReveal`），**保留面板上报的可见行**：面板的滚动位置不随对话框重置，清空会让键位回到列表顶部而屏幕还停在滚动位置（真机复现过，已修，见回执“复核与补测”）。
+1. 槽位在模型里：`listTopRow` + `visibleListRows`（最多 9 行）；视图只画这些槽位，键位标签不随滚动移动，也没有半行。
+2. 列表不再用 `ScrollView`：`ClickThroughHostingView.scrollWheel` 把滚轮/触控板位移累积成整行，调用 `scrollList(byRows:)`；搜索结果的 ScrollView 自己消费滚动。
+3. ↑/↓ 在 `list.all` 上移动并跳过不能跳转的行；只在越界时把窗口挪一行（高亮始终完整可见）。
+4. 手动滚动清空 `listSelection`，第一可见行成为选中行；快捷键不改 `listTopRow`，因此永不滚动列表。
+5. 固定槽位与分区标题不兼容（标题会挤动行位置），普通列表改为平铺；收藏仍用 pin 图标区分。
+6. 新对话框/关闭/Esc：`listTopRow = 0`、高亮第一行。
 
 ### 验证命令与证据
 
@@ -31,9 +33,9 @@ DEVELOPER_DIR=/Applications/Xcode-15.2.app/Contents/Developer \
 SIGN_IDENTITY="WorkBuddy Switch Local Development" scripts/build-app.sh
 ```
 
-- 红绿对照：去掉第二下 Return → `JumperTests` 5 例失败；快捷路径改回 `list.cycle` → 可见行键位 3 条断言失败；列表高亮关掉 → 离屏渲染测试失败；新对话框清空可见行 → 新增 2 例失败。
-- 真机 smoke、缺陷复现与修复证据见 `docs/receipts/2026-12-15-fft-panel-visible-row-keys.md`（含 sheet 焦点、滚动重排、修复前后落点）。
+- 红绿对照：槽位键位/整行滚动/贴边滚动/灰行占位/缩短列表夹回等新测试在旧实现上失败，新实现全绿。
+- 真机滚轮、↓×9、Return/⌃S 落点与清理见 `docs/receipts/2026-12-15-fft-panel-slot-keys.md`；旧的可见行测量回执已被它取代。
 
 ### 授权边界
 
-内容批准：本会话 Intake 复述确认 + 两项选择。Git：按用户长期规则提交到当前 feature 分支；合并、推送、删分支需另行明确授权。
+内容批准：本会话 Intake 复述确认 + 两项选择，2026-12-15 复核修订三项确认。Git：按用户长期规则提交到当前 feature 分支；合并、推送、删分支需另行明确授权。
