@@ -50,5 +50,6 @@ Intake 一次对齐后的两项决定：↑/↓ 移动高亮 + Return 跳转（�
 
 ## 授权与交付
 
-- 已提交：`feature/panel-quick-keys-paths` 分支（用户长期规则：改动完成后提交；提交信息中文）。
+- 已提交：`d9b76dc feat(panel): 高亮跟随列表可见行，跳转后完成选择`（`feature/panel-quick-keys-paths` 分支；用户长期规则：改动完成后提交，提交信息中文）。
+- 交付后重新打包并重启了运行实例（`build/Right Folder.app`，固定证书签名），与提交代码一致。
 - 未执行：合并 develop、推送、删除分支（需要用户明确指示）。
