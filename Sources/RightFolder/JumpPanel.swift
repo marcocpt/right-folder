@@ -8,12 +8,13 @@ import SwiftUI
 /// event tap.
 struct SearchInputField: NSViewRepresentable {
     var text: Binding<String>
-    var onSubmit: @MainActor () -> Void
+    /// Return: go to the chosen folder. False is ⌘Return, which only goes there.
+    var onSubmit: @MainActor (Bool) -> Void
     var move: @MainActor (Int) -> Void
     /// Tab: complete a typed path. True goes up a folder.
     var complete: @MainActor (Bool) -> Void
-    /// ⌃A…⌃L: go to the folder the key stands for.
-    var quick: @MainActor (Character) -> Void
+    /// ⌃A…⌃L: go to the folder the key stands for. False is ⌘⌃A…⌃L, which only goes there.
+    var quick: @MainActor (Character, Bool) -> Void
     var escape: @MainActor () -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
@@ -60,12 +61,12 @@ struct SearchInputField: NSViewRepresentable {
         }
         func key(_ key: Key) {
             switch key {
-            case .enter: parent.onSubmit()
+            case let .enter(completes): parent.onSubmit(completes)
             case .up: parent.move(-1)
             case .down: parent.move(1)
             case .tab: parent.complete(false)
             case .backtab: parent.complete(true)
-            case let .quick(letter): parent.quick(letter)
+            case let .quick(letter, completes): parent.quick(letter, completes)
             case .escape: parent.escape()
             }
         }
@@ -75,7 +76,11 @@ struct SearchInputField: NSViewRepresentable {
         func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
             let command: Key?
             switch commandSelector {
-            case #selector(NSResponder.insertNewline(_:)): command = .enter
+            case #selector(NSResponder.insertNewline(_:)):
+                // ⌘Return is caught before the field editor sees it; this is the plain Return, and
+                // the modifier is checked anyway in case an input method routes it here.
+                let commandHeld = NSApp.currentEvent?.modifierFlags.contains(.command) ?? false
+                command = .enter(completes: !commandHeld)
             case #selector(NSResponder.moveUp(_:)): command = .up
             case #selector(NSResponder.moveDown(_:)): command = .down
             case #selector(NSResponder.insertTab(_:)): command = .tab
@@ -99,8 +104,8 @@ struct SearchInputField: NSViewRepresentable {
     }
 
     enum Key: Equatable {
-        case enter, up, down, tab, backtab, escape
-        case quick(Character)
+        case enter(completes: Bool), up, down, tab, backtab, escape
+        case quick(Character, completes: Bool)
     }
 
     final class Field: NSTextField {
@@ -113,7 +118,7 @@ struct SearchInputField: NSViewRepresentable {
         override func keyDown(with event: NSEvent) {
             let key: Key?
             switch event.keyCode {
-            case 36, 76: key = .enter
+            case 36, 76: key = .enter(completes: !event.modifierFlags.contains(.command))
             case 126: key = .up
             case 125: key = .down
             case 48: key = event.modifierFlags.contains(.shift) ? .backtab : .tab
@@ -139,23 +144,37 @@ struct SearchInputField: NSViewRepresentable {
 
 /// The field editor the panel's search box types into. ⌃A…⌃L pick a folder, so they're caught here
 /// before the field editor's own line-editing bindings take them — ⌃A is "start of line", ⌃K
-/// "delete to end of line", and so on.
+/// "delete to end of line", and so on. ⌘Return is caught for the same reason: it means "go there
+/// without choosing".
 final class QuickKeyTextView: NSTextView {
-    var quickKey: ((Character) -> Bool)?
+    /// A quick key: which folder it stands for, and whether ⌘ was held with it.
+    var quickKey: ((Character, Bool) -> Bool)?
+    /// ⌘Return: go to the chosen folder without choosing it.
+    var submitOnly: (() -> Bool)?
 
     override func keyDown(with event: NSEvent) {
-        if let letter = QuickKeys.letter(for: event), quickKey?(letter) == true { return }
+        if let press = QuickKeys.press(for: event), quickKey?(press.letter, press.completes) == true { return }
+        if event.isCommandReturn, submitOnly?() == true { return }
         super.keyDown(with: event)
     }
 }
 
 extension QuickKeys {
-    /// The letter an event types with Control held and no other modifier, read from the keyboard
-    /// layout, so ⌃A is wherever A is.
-    static func letter(for event: NSEvent) -> Character? {
+    /// A quick key press read from the event: Control held, Option not, and Command says whether
+    /// the folder is also chosen once the dialog is there.
+    static func press(for event: NSEvent) -> QuickPress? {
         let flags = event.modifierFlags
-        guard flags.contains(.control), !flags.contains(.command), !flags.contains(.option) else { return nil }
-        return letter(typed: event.charactersIgnoringModifiers)
+        return press(
+            typed: event.charactersIgnoringModifiers,
+            control: flags.contains(.control), command: flags.contains(.command), option: flags.contains(.option)
+        )
+    }
+}
+
+extension NSEvent {
+    /// Return with ⌘ held and no Option: the panel goes to the folder without choosing it.
+    var isCommandReturn: Bool {
+        (keyCode == 36 || keyCode == 76) && modifierFlags.contains(.command) && !modifierFlags.contains(.option)
     }
 }
 
@@ -169,8 +188,10 @@ struct JumpView: View {
     var openWindow: @MainActor () -> Void = {}
     /// Escape: put the panel away and give the dialog its keyboard back.
     var dismiss: @MainActor () -> Void = {}
-    /// ⌃A…⌃L: go to the folder the key stands for.
-    var quick: @MainActor (Character) -> Void = { _ in }
+    /// Return: go to the chosen folder. False is ⌘Return, which only goes there.
+    var submit: @MainActor (Bool) -> Void = { _ in }
+    /// ⌃A…⌃L: go to the folder the key stands for. False is ⌘⌃A…⌃L, which only goes there.
+    var quick: @MainActor (Character, Bool) -> Void = { _, _ in }
     /// Told when the panel's own content changes height, so it can be resized in place.
     var onContentHeightChanged: @MainActor () -> Void = {}
     /// Your accent color in the app; a fixed blue in the screenshots.
@@ -291,10 +312,10 @@ struct JumpView: View {
     private var searchField: some View {
         SearchInputField(
             text: Binding(get: { model.searchText }, set: { model.setSearch($0) }),
-            onSubmit: { Task { await model.chooseSearchResult() } },
+            onSubmit: { submit($0) },
             move: { model.moveSelection(by: $0) },
             complete: { model.tabComplete(backwards: $0) },
-            quick: { quick($0) },
+            quick: { quick($0, $1) },
             escape: { dismiss() }
         )
         .frame(height: 22)
@@ -466,7 +487,9 @@ final class JumpWindow: NSPanel {
     /// say — still closes it. While the field is editing, its delegate handles Escape first.
     var escape: (() -> Void)?
     /// ⌃A…⌃L with the keyboard on the panel but not in its text field.
-    var quickKey: ((Character) -> Bool)?
+    var quickKey: ((Character, Bool) -> Bool)?
+    /// ⌘Return with the keyboard on the panel but not in its text field.
+    var submitOnly: ((Bool) -> Bool)?
     /// The one editor the panel's field types into.
     private var editor: QuickKeyTextView?
 
@@ -481,7 +504,8 @@ final class JumpWindow: NSPanel {
         let editor = QuickKeyTextView()
         editor.isFieldEditor = true
         editor.isRichText = false
-        editor.quickKey = { [weak self] letter in self?.quickKey?(letter) ?? false }
+        editor.quickKey = { [weak self] letter, completes in self?.quickKey?(letter, completes) ?? false }
+        editor.submitOnly = { [weak self] in self?.submitOnly?(false) ?? false }
         self.editor = editor
         return editor
     }
@@ -491,7 +515,8 @@ final class JumpWindow: NSPanel {
             escape()
             return
         }
-        if let letter = QuickKeys.letter(for: event), quickKey?(letter) == true { return }
+        if let press = QuickKeys.press(for: event), quickKey?(press.letter, press.completes) == true { return }
+        if event.isCommandReturn, submitOnly?(false) == true { return }
         super.keyDown(with: event)
     }
 }
@@ -595,9 +620,15 @@ final class JumpPanelController {
         panel.isReleasedWhenClosed = false
         panel.contentView = host
         panel.escape = { assumeMainActor { view.dismiss() } }
-        panel.quickKey = { letter in
+        panel.quickKey = { letter, completes in
             assumeMainActor {
-                view.quick(letter)
+                view.quick(letter, completes)
+                return true
+            }
+        }
+        panel.submitOnly = { completes in
+            assumeMainActor {
+                view.submit(completes)
                 return true
             }
         }

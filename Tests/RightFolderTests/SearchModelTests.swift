@@ -90,9 +90,9 @@ final class SearchModelTests: XCTestCase {
         let jumps = RecordedJumps()
         let model = Gallery.model(jumps: jumps)
         model.yieldKeyboard = { events.append("yield") }
-        model.jumper = { path in
+        model.jumper = { path, completes in
             events.append("jump")
-            return await jumps.jump(path)
+            return await jumps.jump(path, completes: completes)
         }
         model.setSearch("lab")
         guard let first = model.searchResults.first else { return XCTFail("no result") }

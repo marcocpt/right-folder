@@ -25,8 +25,9 @@ final class FolderModel: ObservableObject {
     let finder: any FinderSource
     let system: any FolderSystem
     var isTrusted: () -> Bool
-    /// Carries out a jump on the dialog that's open. Tests record jumps instead.
-    var jumper: (String) async -> JumpResult = { _ in .failed(.dialogGone) }
+    /// Carries out a jump on the dialog that's open. The second argument is whether the folder is
+    /// also chosen once the dialog is there: false leaves it at "visited only". Tests record jumps.
+    var jumper: (String, Bool) async -> JumpResult = { _, _ in .failed(.dialogGone) }
     /// Hands the keyboard back to the dialog before a jump. The app injects the real implementation;
     /// tests record the call instead. Search briefy takes focus in the panel, so a chosen result
     /// must give it back before Jumper sends ⇧⌘G.
@@ -52,6 +53,12 @@ final class FolderModel: ObservableObject {
     /// Whether the panel has already said zoxide is missing, so it says it once, not every jump.
     private var mentionedMissingZoxide = false
     private var noteTimer: Task<Void, Never>?
+    /// The dialog the panel was put away for, by its id. The watcher briefly loses and finds the
+    /// same dialog again while Go to Folder opens and closes, which must not bring the panel back.
+    private var dismissedForDialog: Int?
+    /// Whether the panel was put away by a jump that only went there (⌘ held) rather than by
+    /// Escape. The shortcut then only brings the panel back instead of jumping somewhere else.
+    private var dismissedByJumpOnly = false
 
     @Published private(set) var trusted = false
     @Published private(set) var dialog: Dialog?
@@ -248,11 +255,12 @@ final class FolderModel: ObservableObject {
         return true
     }
 
-    /// ⌃A…⌃L: go straight to the folder the key stands for.
-    func quickJump(_ letter: Character) async {
+    /// ⌃A…⌃L: go straight to the folder the key stands for. With ⌘ held as well, only go there: the
+    /// folder isn't chosen, and the panel goes away so the dialog keeps the keyboard.
+    func quickJump(_ letter: Character, completes: Bool = true) async {
         guard showsPanel, jumping == nil else { return }
         guard let path = quickKeys.first(where: { $0.value == letter })?.key else { return }
-        await jump(to: path)
+        await jump(to: path, completes: completes)
     }
 
     /// The chosen result goes through the very same `jump(to:)` as a click or the shortcut. With no
@@ -260,7 +268,7 @@ final class FolderModel: ObservableObject {
     /// row that was clicked, not whichever one happened to be highlighted. While a path is typed, a
     /// folder named in full wins over the list, so Return goes where the text says. In the plain
     /// list it goes to the highlighted row, the first one on screen until ↑/↓ says otherwise.
-    func chooseSearchResult(path clicked: String? = nil) async {
+    func chooseSearchResult(path clicked: String? = nil, completes: Bool = true) async {
         guard showsPanel, jumping == nil else { return }
         let path: String
         if searchMode == .path {
@@ -274,7 +282,7 @@ final class FolderModel: ObservableObject {
             path = clicked ?? selectedListPath ?? ""
         }
         guard !path.isEmpty else { return }
-        await jump(to: path)
+        await jump(to: path, completes: completes)
         clearSearch()
     }
 
@@ -283,7 +291,10 @@ final class FolderModel: ObservableObject {
     func dialogOpened(_ dialog: Dialog) {
         guard dialog != self.dialog else { return }
         self.dialog = dialog
-        dismissed = false
+        // A dialog that lost and found itself again (Go to Folder opened and closed on it) is the
+        // same dialog: a panel put away for it stays away. Only a new dialog asks for it back.
+        dismissed = dismissedForDialog == dialog.id
+        if !dismissed { dismissedByJumpOnly = false }
         generation += 1
         cycler.reset()
         message = nil
@@ -317,6 +328,8 @@ final class FolderModel: ObservableObject {
     /// the shortcut, brings it back.
     func dismiss() {
         dismissed = true
+        dismissedForDialog = dialog?.id
+        dismissedByJumpOnly = false
         clearSearch()
         clearListSelection()
     }
@@ -339,7 +352,10 @@ final class FolderModel: ObservableObject {
 
     // MARK: Jumping
 
-    func jump(to path: String) async {
+    /// Sends the dialog to `path`. With `completes` false it only goes there: the folder isn't
+    /// chosen once it opens, and the panel goes away so the dialog keeps the keyboard for its own
+    /// Return.
+    func jump(to path: String, completes: Bool = true) async {
         guard showsPanel, jumping == nil else { return }
         // A search result can be a favorite or recent beyond what the panel has room to display,
         // and a typed path needn't be listed at all, so the entry is worked out from the path.
@@ -353,13 +369,16 @@ final class FolderModel: ObservableObject {
             listSelection = path
             revealListRow(at: index)
         }
+        // The dialog this jump belongs to. Go to Folder opening and closing can make the watcher
+        // lose and find that same dialog again, so the id is taken before any keys go out.
+        let dialogID = dialog?.id
         // If the search box has the keyboard, give it back to the dialog before sending any keys.
         yieldKeyboard()
         jumping = path
         message = nil
         cycler.picked(path)
         let started = generation
-        let result = await jumper(path)
+        let result = await jumper(path, completes)
         // `jumping` stays set until the jump is over, even if its dialog closed meanwhile, so two
         // jumps never send keys at the same time.
         jumping = nil
@@ -373,6 +392,13 @@ final class FolderModel: ObservableObject {
             if remembersRecents {
                 recents.add(path)
                 preferences.recents = recents
+            }
+            if !completes {
+                // Only went there: put the panel away and leave the keyboard with the dialog, so
+                // its own Return chooses the folder. The next dialog, or ⌃⌥J, brings it back.
+                dismissed = true
+                dismissedForDialog = dialogID
+                dismissedByJumpOnly = true
             }
         case let .failed(failure):
             // A failure belongs to the dialog that was up; once it's gone, its message isn't shown.
@@ -426,8 +452,17 @@ final class FolderModel: ObservableObject {
 
     /// The shortcut: on to the next folder, or back with Shift.
     func step(backwards: Bool) async {
-        // Pressing the shortcut after Escape is a request for the panel back, not a no-op.
-        if dismissed { dismissed = false }
+        // Pressing the shortcut after Escape is a request for the panel back, not a no-op. After a
+        // jump that only went there (⌘) it only brings the panel back: you asked to see the list
+        // again, not to go somewhere else and choose it.
+        if dismissed {
+            dismissed = false
+            dismissedForDialog = nil
+            if dismissedByJumpOnly {
+                dismissedByJumpOnly = false
+                return
+            }
+        }
         guard showsPanel, jumping == nil, let path = cycler.next(in: list.cycle, backwards: backwards) else { return }
         await jump(to: path)
     }

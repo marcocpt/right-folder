@@ -78,12 +78,15 @@ final class FakeZoxide: ZoxideRecording, @unchecked Sendable {
 final class RecordedJumps {
     nonisolated init() {}
     var paths: [String] = []
+    /// For each jump, whether the folder was also to be chosen once the dialog was there.
+    var completes: [Bool] = []
     var result: JumpResult = .done
     /// How long each jump takes, for testing what happens meanwhile.
     var delay: TimeInterval = 0
 
-    func jump(_ path: String) async -> JumpResult {
+    func jump(_ path: String, completes completesSelection: Bool = true) async -> JumpResult {
         paths.append(path)
+        completes.append(completesSelection)
         if delay > 0 { try? await Task.sleep(for: .seconds(delay)) }
         return result
     }
@@ -127,7 +130,7 @@ enum Gallery {
         preferences.favorites = stored
         preferences.recents = RecentFolders(paths: recents)
         let model = FolderModel(preferences: preferences, finder: FakeFinder(finder), system: system, isTrusted: { trusted }, readUsageSeed: { seedText })
-        model.jumper = { await jumps.jump($0) }
+        model.jumper = { await jumps.jump($0, completes: $1) }
         model.zoxide = zoxide
         if let dialog { model.dialogOpened(dialog) }
         return model
