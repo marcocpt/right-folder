@@ -52,6 +52,25 @@
 - 向日葵隐私屏使 `screencapture` 全黑，证据用 AX 树位置 + 文件落点。
 - 搜索/路径结果保持原交互（行内标签、自己的滚动），未改成固定槽位。
 
+## 补充：搜索结果 / 路径结果也改成九槽位
+
+用户现场复核时输入 `~`，发现路径结果仍是旧行为（标签跟着滚、↓ 把高亮移出屏幕）。这项之前被划在范围外，现按同一条要求补上：
+
+| 文件 | 内容 |
+|---|---|
+| `Sources/RightFolder/FolderModel.swift` | 新增 `resultTopRow`、`resultEntries`、`visibleResultEntries`；结果列表同样按槽位发键、滚动清空并选中第一可见行；`moveSearchSelection` 越界时 `revealResultRow` 只挪一行；`rerunSearch`/`clearSearch` 回顶部；`scrollList(byRows:)` 按当前模式分派到列表或结果。 |
+| `Sources/RightFolder/JumpPanel.swift` | 结果列表去掉 `ScrollView` 与 "Matches/Folders" 标题，改用与普通列表相同的九槽位 `VStack`；滚动由宿主视图统一转成整行。 |
+| `Tests/RightFolderTests/SearchModelTests.swift` | 新增 3 例：结果键位固定在槽位、↑↓ 贴边滚一行、滚动后选中第一可见行。 |
+| `Tests/RightFolderTests/SearchViewTests.swift` | 新增 1 例：路径结果滚动后窗口重绘。 |
+
+真机（TextEdit 保存 sheet，输入 `~`，家目录 20+ 个文件夹）：
+
+- 结果一屏只画 9 个槽位，`⌃A…⌃L` 的 AX 坐标固定（y=284…604）。
+- 滚轮向下 2 行：第一槽从 `,tmp-fixtures` 变为 `actions-runner-cnote`，键位坐标不动。
+- 再 ↓×10：第一槽移到 `android-sdk`（正好是第 5 个结果），高亮落在最后可见槽位 `cpdf-ci-artifacts`，没有跑到屏幕外。
+
+测试增至 254 例，全绿；`swiftlint` 无新增 error（`FolderModel` 类体一度超过 350 行，已把窗口属性移到文件末尾的 extension 压回）。
+
 ## 授权
 
 - 仅在本地 `feature/panel-quick-keys-paths` 分支提交；**未 push、未合并 develop、未删分支**，这些动作待用户明确指示。

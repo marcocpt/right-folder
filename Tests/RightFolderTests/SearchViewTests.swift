@@ -101,6 +101,19 @@ final class SearchViewTests: XCTestCase {
         XCTAssertNotEqual(signature(top), signature(scrolled), "the rows moved under the keys")
     }
 
+    func testScrollingPathResultsMovesTheWindow() {
+        // The matches use the same nine slots as the list: scrolling swaps rows under the keys.
+        let many = (0..<12).map { Gallery.home + "/Many/F\($0)" }
+        let system = FakeSystem(folders: Set(Gallery.folders + many))
+        let model = Gallery.model(favorites: [], recents: [], system: system)
+        model.setSearch(Gallery.home + "/Many/")
+        let size = NSSize(width: 268, height: 620)
+        let top = render(JumpView(model: model, tint: WindowTests.blue), size: size)
+        XCTAssertTrue(model.scrollList(byRows: 2))
+        let scrolled = render(JumpView(model: model, tint: WindowTests.blue), size: size)
+        XCTAssertNotEqual(signature(top), signature(scrolled), "the matches moved under the keys")
+    }
+
     func testTheListHighlightsTheChosenRow() {
         // The plain list draws a highlight on the chosen row, the way search results do.
         let plain = Gallery.model()

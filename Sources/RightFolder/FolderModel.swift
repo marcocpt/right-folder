@@ -66,6 +66,9 @@ final class FolderModel: ObservableObject {
     @Published private(set) var pathQuery: PathQuery?
     @Published private(set) var pathResults: [FolderEntry] = []
     @Published private(set) var searchSelection = 0
+    /// The first of the matches the panel shows. Like the list, the matches move by whole rows
+    /// under keys that stay on their slots.
+    @Published private(set) var resultTopRow = 0
     /// The row ↑/↓ last picked in the panel's list, which the list shows highlighted. Nil means
     /// the first row on screen is highlighted until a key says otherwise.
     @Published private(set) var listSelection: String?
@@ -172,28 +175,17 @@ final class FolderModel: ObservableObject {
     /// How many rows the panel is showing: search results, or folders found by path.
     var rowCount: Int { searchMode == .path ? pathResults.count : searchResults.count }
 
-    /// The paths the nine quick keys pick, in the order the panel lists them. In the list, that's
-    /// the rows on screen: the first row always takes the first key, and scrolling moves the rows
-    /// under keys that stay put. A row that can't be gone to keeps its key, so a key never stands
-    /// for a different row than the one drawn beside it.
+    /// The paths the nine quick keys pick, in the order the panel lists them. The first row on
+    /// screen always takes the first key, in the list and in the matches alike, and scrolling
+    /// moves the rows under keys that stay put. A row that can't be gone to keeps its key, so a
+    /// key never stands for a different row than the one drawn beside it.
     var quickPaths: [String] {
-        if searchMode == .path { return pathResults.map(\.path) }
-        if searchActive { return searchResults.filter { $0.entry.availability.canJump }.map(\.path) }
+        if searchActive { return visibleResultEntries.map(\.path) }
         return visibleListRows.map(\.path)
     }
 
     /// Which key picks which folder right now.
     var quickKeys: [String: Character] { QuickKeys.assign(to: quickPaths) }
-
-    /// The list's rows, top to bottom. Every row takes a screen slot, including one that can't be
-    /// gone to, so a slot's key never stands for a different row than the one drawn in it.
-    var listRows: [FolderEntry] { list.all }
-
-    /// The rows the panel draws: one screen slot per quick key, starting at `listTopRow`. There are
-    /// never half rows, so the first row on screen is always the first key.
-    var visibleListRows: [FolderEntry] {
-        Array(list.all.dropFirst(listTopRow).prefix(QuickKeys.count))
-    }
 
     /// Sets the query and recomputes what the panel lists. A leading `/` or `~` makes it a path.
     func setSearch(_ text: String) {
@@ -216,6 +208,9 @@ final class FolderModel: ObservableObject {
             searchResults = FolderSearch.rank(query: searchText, in: searchPool)
         }
         searchSelection = rowCount == 0 ? 0 : min(searchSelection, rowCount - 1)
+        // A new query starts at the top of the matches, like a new dialog starts at the top of
+        // the list.
+        resultTopRow = 0
     }
 
     /// ↑/↓ in the panel: through the matches while searching, through the folders otherwise.
@@ -226,6 +221,7 @@ final class FolderModel: ObservableObject {
     func moveSearchSelection(by offset: Int) {
         guard rowCount > 0 else { return }
         searchSelection = min(max(searchSelection + offset, 0), rowCount - 1)
+        revealResultRow(at: searchSelection)
     }
 
     /// Tab while a path is typed: the highlighted folder plus a slash, ready for the next part.
@@ -338,6 +334,7 @@ final class FolderModel: ObservableObject {
         pathQuery = nil
         searchMode = .frecent
         searchSelection = 0
+        resultTopRow = 0
     }
 
     // MARK: Jumping
@@ -492,6 +489,26 @@ final class FolderModel: ObservableObject {
 // MARK: The list's window and highlight
 
 extension FolderModel {
+    /// What the matches are: folders found by a typed path, or folders found by name.
+    var resultEntries: [FolderEntry] {
+        searchMode == .path ? pathResults : searchResults.map(\.entry)
+    }
+
+    /// The matches the panel draws: one screen slot per quick key, starting at `resultTopRow`.
+    var visibleResultEntries: [FolderEntry] {
+        Array(resultEntries.dropFirst(resultTopRow).prefix(QuickKeys.count))
+    }
+
+    /// The list's rows, top to bottom. Every row takes a screen slot, including one that can't be
+    /// gone to, so a slot's key never stands for a different row than the one drawn in it.
+    var listRows: [FolderEntry] { list.all }
+
+    /// The rows the panel draws: one screen slot per quick key, starting at `listTopRow`. There are
+    /// never half rows, so the first row on screen is always the first key.
+    var visibleListRows: [FolderEntry] {
+        Array(list.all.dropFirst(listTopRow).prefix(QuickKeys.count))
+    }
+
     /// The folder the list shows as chosen: the one ↑/↓ last moved to, or the first row on screen.
     var selectedListPath: String? {
         let rows = list.all
@@ -500,13 +517,16 @@ extension FolderModel {
         return visibleListRows.first?.path ?? rows.first?.path
     }
 
-    /// Scrolls the list by whole rows, as the panel's wheel and trackpad do. The window never
-    /// lands between rows, so the first row on screen always takes the first key. Scrolling lets
-    /// go of a highlight ↑/↓ made, and the first row on screen becomes the chosen one.
-    /// Returns whether the list took the scroll; search results scroll themselves.
+    /// Scrolls what the panel is showing by whole rows, as its wheel and trackpad do. The window
+    /// never lands between rows, so the first row on screen always takes the first key. Scrolling
+    /// lets go of a highlight ↑/↓ made, and the first row on screen becomes the chosen one.
+    /// Returns whether the panel took the scroll.
     @discardableResult
     func scrollList(byRows rows: Int) -> Bool {
-        guard !searchActive else { return false }
+        if searchActive {
+            scrollResults(byRows: rows)
+            return true
+        }
         let count = min(list.all.count, QuickKeys.count)
         let maxTop = max(list.all.count - count, 0)
         let next = min(max(listTopRow + rows, 0), maxTop)
@@ -514,6 +534,18 @@ extension FolderModel {
         listTopRow = next
         listSelection = nil
         return true
+    }
+
+    /// The same window, for the matches while a search or path is typed.
+    private func scrollResults(byRows rows: Int) {
+        let entries = resultEntries
+        guard !entries.isEmpty else { return }
+        let shown = min(entries.count, QuickKeys.count)
+        let maxTop = max(entries.count - shown, 0)
+        let next = min(max(resultTopRow + rows, 0), maxTop)
+        guard next != resultTopRow else { return }
+        resultTopRow = next
+        searchSelection = next
     }
 
     /// ↑/↓ through the list's folders. A row that can't be gone to is stepped over, and the list
@@ -549,5 +581,19 @@ extension FolderModel {
         }
         let maxTop = max(list.all.count - count, 0)
         listTopRow = min(max(listTopRow, 0), maxTop)
+    }
+
+    /// The same for the matches: the highlighted match is always on screen, one row per move.
+    private func revealResultRow(at index: Int) {
+        let entries = resultEntries
+        guard !entries.isEmpty else { return }
+        let count = min(entries.count, QuickKeys.count)
+        if index < resultTopRow {
+            resultTopRow = index
+        } else if index >= resultTopRow + count {
+            resultTopRow = index - count + 1
+        }
+        let maxTop = max(entries.count - count, 0)
+        resultTopRow = min(max(resultTopRow, 0), maxTop)
     }
 }

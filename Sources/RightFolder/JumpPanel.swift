@@ -182,8 +182,6 @@ struct JumpView: View {
     static let visibleRows = 9
     /// A row and the space under it.
     static let rowHeight: CGFloat = 40
-    /// A section title and the space around it.
-    static let sectionHeight: CGFloat = 23
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -215,10 +213,10 @@ struct JumpView: View {
         .applyContentHeightChange(onQuery: model.searchText, rows: model.searchActive ? model.rowCount : model.list.all.count, note: model.message, action: onContentHeightChanged)
     }
 
-    /// How tall a list may grow: nine rows, then it scrolls. Search results add their title line.
-    private func viewport(rows: Int, sections: Int) -> CGFloat {
+    /// How tall a list may grow: nine rows, then it scrolls by whole rows.
+    private func viewport(rows: Int) -> CGFloat {
         let shown = CGFloat(min(rows, Self.visibleRows))
-        return shown * Self.rowHeight + CGFloat(sections) * Self.sectionHeight + 8
+        return shown * Self.rowHeight + 8
     }
 
     /// The folders, one screen slot per quick key. The rows move under the keys, never the other
@@ -239,7 +237,7 @@ struct JumpView: View {
         }
         .padding(.horizontal, 6)
         .padding(.bottom, 6)
-        .frame(height: viewport(rows: model.list.all.count, sections: 0), alignment: .top)
+        .frame(height: viewport(rows: model.list.all.count), alignment: .top)
     }
 
     private var header: some View {
@@ -304,11 +302,11 @@ struct JumpView: View {
     }
 
     /// What the search box found: folders you've used, or folders inside the path being typed.
+    /// The same nine slots as the list: the matches move by whole rows under keys that stay put.
     private var results: some View {
-        let entries = model.searchMode == .path ? model.pathResults : model.searchResults.map(\.entry)
-        let keys = model.quickKeys
+        let rows = model.visibleResultEntries
         return Group {
-            if entries.isEmpty {
+            if model.rowCount == 0 {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(model.searchMode == .path ? "Nothing there" : "No matching folders")
                         .font(.callout.weight(.medium))
@@ -322,21 +320,19 @@ struct JumpView: View {
                 .padding(.horizontal, 12)
                 .padding(.vertical, 10)
             } else {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(model.searchMode == .path ? "Folders" : "Matches")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(.secondary)
-                            .padding(.horizontal, 6)
-                            .padding(.top, 6)
-                        ForEach(Array(entries.enumerated()), id: \.element.path) { index, entry in
-                            folderRow(entry, key: keys[entry.path], selected: index == model.searchSelection)
-                        }
+                VStack(alignment: .leading, spacing: 2) {
+                    ForEach(rows.indices, id: \.self) { index in
+                        folderRow(
+                            rows[index],
+                            key: model.quickKeys[rows[index].path],
+                            selected: model.resultTopRow + index == model.searchSelection
+                        )
                     }
-                    .padding(.horizontal, 6)
-                    .padding(.bottom, 6)
+                    Spacer(minLength: 0)
                 }
-                .frame(maxHeight: viewport(rows: entries.count, sections: 1))
+                .padding(.horizontal, 6)
+                .padding(.bottom, 6)
+                .frame(height: viewport(rows: model.rowCount), alignment: .top)
             }
         }
     }
