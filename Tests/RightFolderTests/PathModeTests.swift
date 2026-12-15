@@ -266,6 +266,27 @@ final class PathModeTests: XCTestCase {
         XCTAssertEqual(model.selectedListPath, model.list.cycle.first)
     }
 
+    func testANewDialogKeepsTheKeysOnTheRowsOnScreen() {
+        // The panel keeps its scroll position when the next dialog opens, so the rows it last
+        // reported are still the ones on screen. Wiping them would put the keys back on the top
+        // of the list, out of sight.
+        let model = Gallery.model()
+        let cycle = model.list.cycle
+        model.setVisibleListPaths([cycle[3], cycle[4]])
+        model.dialogOpened(FolderModel.Dialog(kind: .save, appName: "Inkpad", bundleID: "com.example.inkpad", id: 2))
+        XCTAssertEqual(model.quickKeys[cycle[3]], "a", "the first row on screen keeps the first key")
+        XCTAssertNil(model.quickKeys[cycle[0]], "a row scrolled out of view has no key")
+        XCTAssertEqual(model.selectedListPath, cycle[3], "the first row on screen is the one highlighted")
+    }
+
+    func testDismissingThePanelKeepsTheKeysOnTheRowsOnScreen() {
+        let model = Gallery.model()
+        let cycle = model.list.cycle
+        model.setVisibleListPaths([cycle[2], cycle[3]])
+        model.dismiss()
+        XCTAssertEqual(model.quickKeys[cycle[2]], "a")
+    }
+
     func testTestsNeverWriteToARealZoxide() {
         // The model says nothing about zoxide unless the app wires one up.
         let model = Gallery.model()

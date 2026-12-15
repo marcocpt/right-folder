@@ -53,3 +53,44 @@ Intake 一次对齐后的两项决定：↑/↓ 移动高亮 + Return 跳转（�
 - 已提交：`d9b76dc feat(panel): 高亮跟随列表可见行，跳转后完成选择`（`feature/panel-quick-keys-paths` 分支；用户长期规则：改动完成后提交，提交信息中文）。
 - 交付后重新打包并重启了运行实例（`build/Right Folder.app`，固定证书签名），与提交代码一致。
 - 未执行：合并 develop、推送、删除分支（需要用户明确指示）。
+
+## 复核与补测（同日续）
+
+按要求审阅 `develop...HEAD` 三个提交，并补做两项真机验证；其中第二项暴露了一个真实缺陷，已修。
+
+### 代码审阅结论
+
+- `Jumper.choose(with:after:)`：只在第一下 Return 成功后进入；每 50ms 确认对话框仍在最前、焦点已离开 Go to Folder、且焦点仍在对话框内部才按第二下；0.6s 等不到就少按一下。真机在 sheet 保存对话框里确认它会完成“存储”，且 sheet 关闭、文件落在目标文件夹。
+- `JumpPanel` 的可见行测量：行矩形在列表自己的滚动坐标系里上报，视口用“一屏封顶高度”，与 `listReveal` 的 `scrollTo` 分离；↓ 推动 `listReveal` 会滚动列表，快捷键不会。真机 ↓×10 后键位跟随可见行重排（见下）。
+- 审阅发现：新对话框会清空 `visibleListPaths`，但面板的滚动位置与行矩形不随对话框变化，`onPreferenceChange` 不会再触发，键位与 Return 会退回列表顶部。真机复现后修复。
+
+### 真机补测（固定证书 `WorkBuddy Switch Local Development`）
+
+环境说明：本机 Finder 平时未运行（用户用 Path Finder），用 AppleScript 打开 4 个 Finder 窗口后面板仍无 Finder 行——这些窗口的 `AXDocument` 为 nil，属于本机既有现象，与本次改动无关。为把列表撑过 9 行，临时把 7 个真实用户文件夹加进收藏（测完已恢复）。
+
+1. **sheet 形态保存对话框抢键盘**：TextEdit 新建未命名文稿 → ⌘S，AX 树里出现 `AXSheet id=save-panel`；面板同时出现，RightFolder 的 `AXFocusedUIElement` 就是面板搜索框——sheet 下键盘直达面板。随后 ↓、⌃ 键、Return 都作用在面板上。
+2. **滚动后的键位重排**：面板列表 15 行，滚动前 work=⌃A、Downloads=⌃S…Folder=⌃L。↓×10 后列表滚动（前 4 行移到视口上方），键位变为 Pictures=⌃A、Movies=⌃S…魔方=⌃L，屏幕外行无键；按 ⌃G（当时可见第 5 行 Folder），文件落在 `~/work/Folder` 并在 sheet 内自动存储——键位确实对着可见行。
+3. **修复前后的新对话框**：
+   - 修复前：保存关闭后新建文稿再 ⌘S，面板仍停在滚动位置（前 4 行在视口上方），但键位回到 work=⌃A；按 Return 文件落在 `~/work`（滚动外首行），而不是可见首行 Pictures。
+   - 修复后：同样的新 sheet，键位是 Pictures=⌃A…；按 Return 文件落在 `~/Pictures`（首个可见行）。另测 ↓×10 后 Return 落到高亮行 `~/work/yl/annt`。
+
+### 修复
+
+| 文件 | 内容 |
+|---|---|
+| `Sources/RightFolder/FolderModel.swift` | `clearListSelection()` 不再清空 `visibleListPaths`：新对话框只重置高亮，面板的滚动位置与可见行报告保持；列表本身变了时行矩形会变，面板照常重新上报。 |
+| `Tests/RightFolderTests/PathModeTests.swift` | 新增 2 例：新对话框后键位仍对可见行、Esc 收起再回来也仍对可见行。 |
+
+### 证据
+
+- `swift test`：250 例，0 失败（248 + 2）。
+- 红绿对照：把 `visibleListPaths = []` 放回 `clearListSelection()`，新增 2 例失败（键位退回 ⌃A/⌃D、高亮退回列表首行）；去掉后全绿。
+- 重新打包：固定证书、hardened runtime；真机复测如上。
+- `swiftlint`：改动文件无新增 error，也无新增 warning；既有 4 条 error 与若干 warning 不变。
+- CI 红线：本地复刻 `ci.yml` 的 NETWORK / INPUT / FILES 三组正则与跨行拼接检查，全部通过。
+- 清理：4 个测试文件已删除（回收站）；TextEdit 与 Finder 已关闭；收藏/最近/usage 已从备份恢复原样。跳转会把真实文件夹写进 zoxide（应用正常行为），未清理。
+
+### 授权
+
+仍**未** push、未合并 develop、未删分支；这些动作待用户明确指示。
+

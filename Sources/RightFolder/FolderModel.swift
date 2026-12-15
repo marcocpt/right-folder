@@ -315,11 +315,13 @@ final class FolderModel: ObservableObject {
         clearListSelection()
     }
 
-    /// A new dialog starts from the top of the list, with nothing chosen but the first row.
+    /// A new dialog starts with nothing chosen but the first row on screen. The rows the panel last
+    /// reported stand: the list itself hasn't moved, and a new dialog keeps the panel's scroll
+    /// position. Clearing them would leave the quick keys on the top of the list while the panel
+    /// still shows the rows it had scrolled to.
     private func clearListSelection() {
         listSelection = nil
         listReveal = 0
-        visibleListPaths = []
     }
 
     private func clearSearch() {
