@@ -46,7 +46,19 @@ final class PanelKeyboardTests: XCTestCase {
         let model = Gallery.model()
         model.dismiss()
         model.dialogClosed()
-        model.dialogOpened(Gallery.inkpad)
+        // A dialog that opens after the old one closed is a new dialog, so it has a new id: the
+        // same id found again is the same dialog briefly lost (Go to Folder opening and closing).
+        model.dialogOpened(FolderModel.Dialog(kind: .save, appName: "Inkpad", bundleID: "com.example.inkpad", id: 2))
         XCTAssertTrue(model.showsPanel)
+    }
+
+    func testTheSameDialogFoundAgainKeepsThePanelAway() {
+        // Go to Folder opening and closing makes the watcher lose the dialog and find it again.
+        // That's the same dialog, so a panel put away stays away.
+        let model = Gallery.model()
+        model.dismiss()
+        model.dialogClosed()
+        model.dialogOpened(Gallery.inkpad)
+        XCTAssertFalse(model.showsPanel, "the same dialog found again must not bring the panel back")
     }
 }

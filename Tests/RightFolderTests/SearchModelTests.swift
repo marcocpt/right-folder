@@ -34,6 +34,47 @@ final class SearchModelTests: XCTestCase {
         XCTAssertEqual(model.searchSelection, max(0, model.searchResults.count - 1))
     }
 
+    // MARK: The matches' window
+
+    /// Twelve folders inside one path, so the path results are longer than the nine slots.
+    private func manyResultsModel() -> FolderModel {
+        let many = (0..<12).map { home + "/Many/F\($0)" }
+        let system = FakeSystem(folders: Set(Gallery.folders + many))
+        let model = Gallery.model(favorites: [], recents: [], system: system)
+        model.setSearch(home + "/Many/")
+        return model
+    }
+
+    func testTheResultKeysStayOnTheirSlotsWhenScrolling() {
+        let model = manyResultsModel()
+        XCTAssertEqual(model.pathResults.count, 12)
+        XCTAssertEqual(model.quickKeys[model.pathResults[0].path], "a")
+        XCTAssertNil(model.quickKeys[model.pathResults[9].path], "the tenth match is below the window")
+        XCTAssertTrue(model.scrollList(byRows: 2))
+        XCTAssertEqual(model.quickKeys[model.pathResults[2].path], "a", "the first match on screen takes the first key")
+        XCTAssertEqual(model.quickKeys[model.pathResults[10].path], "l")
+        XCTAssertNil(model.quickKeys[model.pathResults[1].path], "a match scrolled out of view has no key")
+    }
+
+    func testTheResultArrowsScrollOneRowToKeepTheHighlightOnScreen() {
+        let model = manyResultsModel()
+        for _ in 0..<JumpView.visibleRows { model.moveSearchSelection(by: 1) }
+        XCTAssertEqual(model.searchSelection, 9)
+        XCTAssertEqual(model.resultTopRow, 1, "moving past the last slot scrolls exactly one row")
+        XCTAssertEqual(model.visibleResultEntries.first?.path, model.pathResults[1].path)
+        XCTAssertEqual(model.visibleResultEntries.last?.path, model.pathResults[9].path)
+        model.moveSearchSelection(by: 1)
+        XCTAssertEqual(model.resultTopRow, 2)
+    }
+
+    func testScrollingResultsChoosesTheFirstVisibleMatch() {
+        let model = manyResultsModel()
+        model.moveSearchSelection(by: 2)
+        model.scrollList(byRows: 1)
+        XCTAssertEqual(model.resultTopRow, 1)
+        XCTAssertEqual(model.searchSelection, 1, "the first match on screen becomes the chosen one")
+    }
+
     func testClickingAResultJumpsThatRowNotTheHighlightedOne() async {
         let jumps = RecordedJumps()
         let model = Gallery.model(jumps: jumps)
@@ -49,9 +90,9 @@ final class SearchModelTests: XCTestCase {
         let jumps = RecordedJumps()
         let model = Gallery.model(jumps: jumps)
         model.yieldKeyboard = { events.append("yield") }
-        model.jumper = { path in
+        model.jumper = { path, completes in
             events.append("jump")
-            return await jumps.jump(path)
+            return await jumps.jump(path, completes: completes)
         }
         model.setSearch("lab")
         guard let first = model.searchResults.first else { return XCTFail("no result") }

@@ -42,3 +42,11 @@ SIGN_IDENTITY="WorkBuddy Switch Local Development" scripts/build-app.sh
 ### 授权边界
 
 内容批准 ≠ Git 授权。本次 Git 动作仅限：本分支上的 commit，以及 `git push myfork feature/panel-quick-keys-paths`。
+
+## 后续：可见行键位、列表高亮与二次 Return（2026-12-15，fft 速通）
+
+- 入口：用户要求“回车/快捷键直接选中高亮行并自动完成文件夹选择”“列表滚动时快捷键对应可见单元格位置、不滚动列表”。
+- 用户两项决定：普通列表 ↑/↓ 移动高亮 + Return 跳转；跳转进入文件夹后再向对话框按一次 Return 完成选择（已知晓保存对话框风险）。
+- 改动：`QuickKeys.onScreen`（可见行纯逻辑）、`Jumper.completesSelection` + `GoTo.closeTimeout`、`FolderModel` 的高亮/可见路径/↑↓/Return、`JumpPanel` 的滚动测量与高亮渲染。
+- 验证：`swift test` 248/248（新增 17 例，三处红绿对照）；真机 TextEdit 保存对话框：↓×2 + Return 落到第三行文件夹并保存，⌃S 落到第二可见行文件夹。
+- 详情：`docs/agent-tasks/panel-visible-row-keys/` 与 `docs/receipts/2026-12-15-fft-panel-visible-row-keys.md`。

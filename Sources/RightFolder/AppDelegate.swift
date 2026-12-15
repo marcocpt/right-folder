@@ -11,6 +11,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, Status
     private let hotkey = Hotkey()
     private var trustTimer: Timer?
     private var lastDialog: OpenDialog?
+    /// The last dialog that was there, kept across a moment where the watcher lost it, so the same
+    /// dialog found again isn't taken for a new one.
+    private var lastKnownDialog: OpenDialog?
     private var dialogCount = 0
     private lazy var model: FolderModel = {
         let model = FolderModel(preferences: preferences, isTrusted: { Accessibility.isTrusted })
@@ -37,9 +40,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, Status
             model.dismiss()
             updatePanel()
         },
-        quick: { [unowned self] letter in
+        submit: { [unowned self] completes in
             Task {
-                await self.model.quickJump(letter)
+                await self.model.chooseSearchResult(completes: completes)
+                self.updatePanel()
+            }
+        },
+        quick: { [unowned self] letter, completes in
+            Task {
+                await self.model.quickJump(letter, completes: completes)
                 self.updatePanel()
             }
         },
@@ -54,9 +63,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, Status
         menu.delegate = self
         statusItem.menu = menu
 
-        model.jumper = { [unowned self] path in
+        model.jumper = { [unowned self] path, completes in
             guard let dialog = watcher.dialog else { return .failed(.dialogGone) }
-            return await Jumper.jump(to: path, home: NSHomeDirectory(), typing: preferences.typesPaths, with: LiveDialog(dialog))
+            return await Jumper.jump(to: path, home: NSHomeDirectory(), typing: preferences.typesPaths, completesSelection: completes, with: LiveDialog(dialog))
         }
         // Any jump first gives the keyboard back to the dialog app, in case the search field had it.
         model.yieldKeyboard = { [unowned self] in self.panel.releaseKeyboard() }
@@ -94,7 +103,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, Status
 
     private func dialogChanged(_ dialog: OpenDialog?) {
         if let dialog {
-            if !dialog.isSame(as: lastDialog) { dialogCount += 1 }
+            // Go to Folder opening and closing makes the watcher lose the dialog and find it again.
+            // That's the same dialog, so it keeps its id: a panel put away for it stays away.
+            let previous = lastDialog ?? lastKnownDialog
+            if !dialog.isSame(as: previous) { dialogCount += 1 }
+            lastKnownDialog = dialog
             model.dialogOpened(FolderModel.Dialog(kind: dialog.kind, appName: dialog.appName, bundleID: dialog.bundleID, id: dialogCount))
         } else {
             model.dialogClosed()

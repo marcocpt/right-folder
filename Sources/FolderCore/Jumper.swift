@@ -34,12 +34,14 @@ public enum JumpResult: Equatable, Sendable {
 @MainActor
 public enum Jumper {
     /// Sends the dialog to `path`. With `typing`, the path is always typed into the field rather
-    /// than set in it, for dialogs that only notice typed text.
+    /// than set in it, for dialogs that only notice typed text. With `completesSelection`, one
+    /// more Return goes to the dialog once the folder is open, so the folder is chosen there and
+    /// then, not just visited.
     ///
     /// The Go to Folder field must be found for certain: a text field inside the dialog that took
     /// the keyboard after ⇧⌘G. Anything less and it stops having sent only ⇧⌘G, since Return in
     /// the wrong field of a Save dialog would save the file.
-    public static func jump<Driver: DialogDriver>(to path: String, home: String, typing: Bool = false, with driver: Driver) async -> JumpResult {
+    public static func jump<Driver: DialogDriver>(to path: String, home: String, typing: Bool = false, completesSelection: Bool = true, with driver: Driver) async -> JumpResult {
         guard driver.dialogIsFront() else { return .failed(.dialogGone) }
         // Without knowing what had the keyboard before, a newly focused field can't be told
         // apart from the dialog's own name field.
@@ -88,6 +90,25 @@ public enum Jumper {
         // it would click Save.
         guard stillThere() else { return .failed(.dialogGone) }
         guard driver.pressReturn() else { return .failed(.notAllowed) }
+        if completesSelection {
+            await choose(with: driver, after: field)
+        }
         return .done
+    }
+
+    /// One more Return, once the Go to Folder field has closed and the dialog has the keyboard
+    /// back, chooses the folder that was just opened. It waits for that moment rather than
+    /// pressing blind: Return while the field is still up would only enter the folder again, and
+    /// Return while the keyboard isn't in the dialog could click something in another window.
+    private static func choose<Driver: DialogDriver>(with driver: Driver, after goToField: Driver.Field) async {
+        let deadline = driver.now() + GoTo.closeTimeout
+        while driver.now() < deadline {
+            await driver.wait(GoTo.pollInterval)
+            guard driver.dialogIsFront() else { return }
+            guard let focused = driver.focusedField() else { continue }
+            guard !driver.same(focused.field, goToField), driver.isInDialog(focused.field) else { continue }
+            _ = driver.pressReturn()
+            return
+        }
     }
 }

@@ -50,6 +50,9 @@ public enum GoTo {
     /// How long to wait for the Go to Folder field to appear after ⇧⌘G, and how often to look.
     public static let fieldTimeout: TimeInterval = 1.5
     public static let pollInterval: TimeInterval = 0.05
+    /// How long to wait for the Go to Folder field to close after Return, which is when the
+    /// dialog hands the keyboard back and the one more Return that finishes choosing can go.
+    public static let closeTimeout: TimeInterval = 0.6
 
     /// What can go wrong on the way, in words for the panel.
     public enum Failure: Error, Equatable, Sendable {

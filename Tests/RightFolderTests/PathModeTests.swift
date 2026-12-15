@@ -100,13 +100,15 @@ final class PathModeTests: XCTestCase {
         XCTAssertEqual(keys.count, min(9, cycle.count))
     }
 
-    func testAFolderThatCantBeGoneToDoesNotUseUpAKey() {
+    func testAGreyedRowKeepsItsSlotKey() {
+        // Keys are fixed to the screen slots, so a folder that can't be gone to still owns its
+        // key and the rows after it keep theirs.
         let system = FakeSystem()
         system.folders.remove(home + "/Documents/Lab Notes")
         let model = Gallery.model(system: system)
-        XCTAssertNil(model.quickKeys[home + "/Documents/Lab Notes"], "a greyed-out favorite has no key")
-        XCTAssertEqual(model.quickKeys[home + "/Library/Mobile Documents/com~apple~CloudDocs/Reading"], "d", "so the next folder takes the key it would have had")
-        XCTAssertEqual(model.quickKeys[home + "/Desktop"], "j", "and the last one still has the last key")
+        XCTAssertEqual(model.quickKeys[home + "/Documents/Lab Notes"], "d", "a greyed-out favorite keeps its slot's key")
+        XCTAssertEqual(model.quickKeys[home + "/Library/Mobile Documents/com~apple~CloudDocs/Reading"], "f", "the rows after it don't shift")
+        XCTAssertEqual(model.quickKeys[home + "/Desktop"], "k", "and the last one keeps its key")
     }
 
     func testAQuickKeyGoesToThatFolder() async {
@@ -199,6 +201,137 @@ final class PathModeTests: XCTestCase {
 
     func testThePanelShowsNineRowsAtOnce() {
         XCTAssertEqual(JumpView.visibleRows, 9, "one row for each quick key, and the rest scrolls")
+    }
+
+    // MARK: The list's window, the highlight and Return
+
+    /// A list longer than the nine slots: the extra favorites make it scroll.
+    private func longModel(jumps: RecordedJumps = RecordedJumps()) -> FolderModel {
+        let extra = (0..<6).map { Gallery.home + "/Documents/Extra\($0)" }
+        let system = FakeSystem(folders: Set(Gallery.folders + extra))
+        return Gallery.model(favorites: Gallery.favorites + extra, system: system, jumps: jumps)
+    }
+
+    func testTheQuickKeysStandForTheRowsOnScreen() {
+        let model = longModel()
+        let rows = model.list.all
+        XCTAssertGreaterThan(rows.count, JumpView.visibleRows)
+        XCTAssertEqual(model.quickKeys[rows[0].path], "a")
+        XCTAssertEqual(model.quickKeys[rows[8].path], "l")
+        XCTAssertNil(model.quickKeys[rows[9].path], "the tenth row is below the window")
+        // The rows move under the keys: the first row on screen always takes the first key.
+        XCTAssertTrue(model.scrollList(byRows: 2))
+        XCTAssertEqual(model.quickKeys[rows[2].path], "a")
+        XCTAssertEqual(model.quickKeys[rows[10].path], "l")
+        XCTAssertNil(model.quickKeys[rows[1].path], "a row scrolled out of view has no key")
+    }
+
+    func testScrollingStopsAtTheEndsOfTheList() {
+        let model = longModel()
+        let count = model.list.all.count
+        model.scrollList(byRows: 99)
+        XCTAssertEqual(model.listTopRow, count - JumpView.visibleRows)
+        model.scrollList(byRows: -99)
+        XCTAssertEqual(model.listTopRow, 0)
+    }
+
+    func testRemovingRowsAboveTheWindowPullsItBack() {
+        // Unpinning from the panel shortens the list under the window; it must not end up past
+        // the end with empty slots.
+        let model = longModel()
+        model.scrollList(byRows: 3)
+        for path in model.list.favorites.prefix(3).map(\.path) { model.unpin(path) }
+        XCTAssertEqual(model.visibleListRows.count, min(JumpView.visibleRows, model.list.all.count))
+        XCTAssertEqual(model.listTopRow, max(model.list.all.count - JumpView.visibleRows, 0))
+    }
+
+    func testScrollingLetsGoOfTheHighlight() {
+        let model = longModel()
+        model.moveSelection(by: 2)
+        XCTAssertNotNil(model.listSelection)
+        model.scrollList(byRows: 1)
+        XCTAssertNil(model.listSelection, "the first row on screen is the chosen one after scrolling")
+        XCTAssertEqual(model.selectedListPath, model.list.all[1].path)
+    }
+
+    func testTheArrowsMoveTheHighlightThroughTheList() {
+        let model = Gallery.model()
+        let cycle = model.list.cycle
+        XCTAssertEqual(model.selectedListPath, cycle[0], "the first row is highlighted to begin with")
+        model.moveSelection(by: 1)
+        XCTAssertEqual(model.selectedListPath, cycle[1])
+        model.moveSelection(by: -1)
+        XCTAssertEqual(model.selectedListPath, cycle[0])
+        model.moveSelection(by: -1)
+        XCTAssertEqual(model.selectedListPath, cycle[0], "it stops at the top")
+    }
+
+    func testTheArrowsScrollOneRowToKeepTheHighlightOnScreen() {
+        let model = longModel()
+        let rows = model.list.all
+        for _ in 0..<JumpView.visibleRows { model.moveSelection(by: 1) }
+        XCTAssertEqual(model.selectedListPath, rows[JumpView.visibleRows].path)
+        XCTAssertEqual(model.listTopRow, 1, "moving past the last slot scrolls exactly one row")
+        XCTAssertEqual(model.visibleListRows.first?.path, rows[1].path)
+        XCTAssertEqual(model.visibleListRows.last?.path, rows[JumpView.visibleRows].path)
+        model.moveSelection(by: 1)
+        XCTAssertEqual(model.listTopRow, 2, "one more row, never a half row")
+    }
+
+    func testTheArrowsStepOverAGreyedRow() {
+        // A favorite whose folder is gone stays listed, greyed, in its slot; the arrows just step
+        // over it instead of selecting it.
+        let gone = Gallery.home + "/Gone"
+        let model = Gallery.model(favorites: [gone] + Gallery.favorites)
+        let rows = model.list.all
+        guard let index = rows.firstIndex(where: { $0.path == gone }) else { return XCTFail("the greyed favorite is listed") }
+        XCTAssertFalse(rows[index].availability.canJump)
+        model.moveSelection(by: 2)
+        XCTAssertEqual(model.selectedListPath, rows[index + 1].path, "the arrows step over a row that can't be gone to")
+    }
+
+    func testReturnGoesToTheHighlightedRow() async {
+        let jumps = RecordedJumps()
+        let model = Gallery.model(jumps: jumps)
+        model.moveSelection(by: 2)
+        await model.chooseSearchResult()
+        XCTAssertEqual(jumps.paths, [model.list.cycle[2]])
+    }
+
+    func testReturnGoesToTheFirstRowOnScreen() async {
+        let jumps = RecordedJumps()
+        let model = longModel(jumps: jumps)
+        model.scrollList(byRows: 2)
+        await model.chooseSearchResult()
+        XCTAssertEqual(jumps.paths, [model.list.all[2].path])
+    }
+
+    func testAQuickKeyHighlightsTheRowItPicksWithoutScrolling() async {
+        let jumps = RecordedJumps()
+        let model = longModel(jumps: jumps)
+        model.scrollList(byRows: 2)
+        await model.quickJump("s")
+        XCTAssertEqual(model.listSelection, model.list.all[3].path, "the picked row is left highlighted")
+        XCTAssertEqual(model.listTopRow, 2, "picking with a key never scrolls the list")
+    }
+
+    func testANewDialogStartsFromTheTopAgain() {
+        let model = longModel()
+        model.scrollList(byRows: 2)
+        model.moveSelection(by: 1)
+        model.dialogOpened(FolderModel.Dialog(kind: .open, appName: "Inkpad", bundleID: "com.example.inkpad", id: 2))
+        XCTAssertNil(model.listSelection)
+        XCTAssertEqual(model.listTopRow, 0)
+        XCTAssertEqual(model.selectedListPath, model.list.all.first?.path)
+    }
+
+    func testEscapePutsTheListBackAtTheTop() {
+        let model = longModel()
+        model.scrollList(byRows: 2)
+        model.moveSelection(by: 1)
+        model.dismiss()
+        XCTAssertNil(model.listSelection)
+        XCTAssertEqual(model.listTopRow, 0)
     }
 
     func testTestsNeverWriteToARealZoxide() {
