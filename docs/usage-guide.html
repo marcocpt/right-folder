@@ -241,8 +241,9 @@
     <tbody>
       <tr><td>呼出面板</td><td><kbd>⌘</kbd><kbd>O</kbd> / <kbd>⌘</kbd><kbd>S</kbd></td><td>打开标准对话框，面板自动出现</td></tr>
       <tr><td>聚焦搜索框</td><td>面板出现即自动聚焦</td><td>光标已在搜索框，可直接打字</td></tr>
-      <tr><td>选择结果</td><td><kbd>↑</kbd> <kbd>↓</kbd></td><td>在匹配列表里上下移动高亮</td></tr>
-      <tr><td>跳转到选中项</td><td><kbd>Return</kbd></td><td>把对话框带到选中的文件夹</td></tr>
+      <tr><td>选择结果</td><td><kbd>↑</kbd> <kbd>↓</kbd></td><td>在匹配列表或普通列表里上下移动高亮，列表会跟着滚</td></tr>
+      <tr><td>跳转到选中项</td><td><kbd>Return</kbd></td><td>把对话框带到高亮的文件夹，并再按一次 Return 完成这次选择</td></tr>
+      <tr><td>按可见行选文件夹</td><td><kbd>⌃</kbd><kbd>A</kbd>…<kbd>⌃</kbd><kbd>L</kbd></td><td>对应当前屏幕上的行；滚动后键位跟着变，按下只跳转、不滚动列表</td></tr>
       <tr><td>收起面板</td><td><kbd>Esc</kbd></td><td>收起面板并把键盘还给对话框</td></tr>
       <tr><td>召回面板</td><td><kbd>⌃</kbd><kbd>⌥</kbd><kbd>J</kbd></td><td>收起后再叫回来，同时跳到下一个文件夹</td></tr>
       <tr><td>逐步切换文件夹</td><td><kbd>⌃</kbd><kbd>⌥</kbd><kbd>J</kbd></td><td>不用搜索时，按顺序跳到下一个</td></tr>
@@ -271,7 +272,7 @@
 
   <details>
     <summary>按 Return 后对话框没跳过去</summary>
-    <p>面板会显示一条英文提示说明原因，例如"This dialog didn't open Go to Folder…"。这时可在对话框里自己按一次 <kbd>⇧</kbd><kbd>⌘</kbd><kbd>G</kbd> 确认该 App 支持。出于安全，只有确认对话框在前台、且 Go to Folder 字段确实拿到键盘时才会发送 Return，否则主动停下，避免误触"储存"。</p>
+    <p>面板会显示一条英文提示说明原因，例如"This dialog didn't open Go to Folder…"。这时可在对话框里自己按一次 <kbd>⇧</kbd><kbd>⌘</kbd><kbd>G</kbd> 确认该 App 支持。出于安全：第一个 Return 只在确认对话框在前台、且 Go to Folder 字段确实拿到键盘时才发送；等这个框收起、键盘回到对话框内部，才会再按一次 Return 完成这次选择（保存对话框里这一下等同点"储存"）。判断不了就停下，不硬按。</p>
   </details>
 
   <details>

@@ -36,6 +36,11 @@ final class FakeDialog: DialogDriver {
     var onWait: ((FakeDialog, Int) -> Void)?
     /// Called whenever a value is set.
     var onSet: ((FakeDialog) -> Void)?
+    /// Called whenever Return is pressed.
+    var onReturn: ((FakeDialog) -> Void)?
+    /// Where the keyboard goes once Return closes the Go to Folder sheet. Nil leaves it in the
+    /// field, as a dialog that never closes it would.
+    var afterReturn: Field? = Field(name: "list", role: "AXOutline")
     /// What the field reads back after typing, or nil for a field that won't say.
     var typedReadBack: ((String) -> String?)? = { $0 }
     private var waits = 0
@@ -84,6 +89,13 @@ final class FakeDialog: DialogDriver {
     func pressReturn() -> Bool {
         guard allowed else { return false }
         events.append(.returnKey)
+        onReturn?(self)
+        // Return in the Go to Folder field opens the folder and closes the sheet, handing the
+        // keyboard back to the dialog.
+        if let after = afterReturn, looksAfterShortcut != nil {
+            focused = after
+            looksAfterShortcut = nil
+        }
         return true
     }
 
@@ -103,7 +115,7 @@ final class JumperTests: XCTestCase {
         let dialog = FakeDialog()
         let __result0 = await Jumper.jump(to: path, home: home, with: dialog)
         XCTAssert(__result0 == .done)
-        XCTAssert(dialog.events == [.goToFolder, .set(path + "/", in: "go"), .returnKey])
+        XCTAssert(dialog.events == [.goToFolder, .set(path + "/", in: "go"), .returnKey, .returnKey])
     }
 
     func testAFieldThatTidiesThePathStillCounts() async {
@@ -119,7 +131,7 @@ final class JumperTests: XCTestCase {
         dialog.acceptsValue = false
         let __result2 = await Jumper.jump(to: path, home: home, with: dialog)
         XCTAssert(__result2 == .done)
-        XCTAssert(dialog.events == [.goToFolder, .typed(path + "/"), .returnKey])
+        XCTAssert(dialog.events == [.goToFolder, .typed(path + "/"), .returnKey, .returnKey])
     }
 
     func testTypesWhenTheValueDoesntStick() async {
@@ -127,14 +139,14 @@ final class JumperTests: XCTestCase {
         dialog.readBack = { _ in "" }
         let __result3 = await Jumper.jump(to: path, home: home, with: dialog)
         XCTAssert(__result3 == .done)
-        XCTAssert(dialog.events == [.goToFolder, .set(path + "/", in: "go"), .set("", in: "go"), .typed(path + "/"), .returnKey])
+        XCTAssert(dialog.events == [.goToFolder, .set(path + "/", in: "go"), .set("", in: "go"), .typed(path + "/"), .returnKey, .returnKey])
     }
 
     func testTypingCanBeChosen() async {
         let dialog = FakeDialog()
         let __result4 = await Jumper.jump(to: path, home: home, typing: true, with: dialog)
         XCTAssert(__result4 == .done)
-        XCTAssert(dialog.events == [.goToFolder, .set("", in: "go"), .typed(path + "/"), .returnKey])
+        XCTAssert(dialog.events == [.goToFolder, .set("", in: "go"), .typed(path + "/"), .returnKey, .returnKey])
     }
 
     func testGivesUpWhenGoToFolderNeverOpens() async {
@@ -282,5 +294,50 @@ final class JumperTests: XCTestCase {
         let __result19 = await Jumper.jump(to: "/", home: home, with: dialog)
         XCTAssert(__result19 == .done)
         XCTAssert(dialog.events[1] == .set("/", in: "go"))
+    }
+
+    // MARK: Finishing the choice
+
+    func testOneMoreReturnFinishesChoosingTheFolder() async {
+        // The first Return opens the folder; once the sheet has closed, the second one chooses it.
+        let dialog = FakeDialog()
+        let result = await Jumper.jump(to: path, home: home, with: dialog)
+        XCTAssertEqual(result, .done)
+        XCTAssertEqual(dialog.events.filter { $0 == .returnKey }.count, 2)
+        XCTAssertEqual(dialog.events.last, .returnKey)
+    }
+
+    func testTheChoosingReturnWaitsForTheSheetToClose() async {
+        // The field never gives the keyboard back, so Return there would only enter the folder a
+        // second time. It stops instead of pressing blind.
+        let dialog = FakeDialog()
+        dialog.afterReturn = nil
+        let result = await Jumper.jump(to: path, home: home, with: dialog)
+        XCTAssertEqual(result, .done)
+        XCTAssertEqual(dialog.events.filter { $0 == .returnKey }.count, 1)
+    }
+
+    func testNoChoosingReturnOnceTheDialogIsGone() async {
+        let dialog = FakeDialog()
+        dialog.onReturn = { $0.front = false }
+        let result = await Jumper.jump(to: path, home: home, with: dialog)
+        XCTAssertEqual(result, .done)
+        XCTAssertEqual(dialog.events.filter { $0 == .returnKey }.count, 1)
+    }
+
+    func testNoChoosingReturnWhenTheKeyboardIsOutsideTheDialog() async {
+        // It went to a field in the app's document window: Return there could click anything.
+        let dialog = FakeDialog()
+        dialog.afterReturn = FakeDialog.Field(name: "document", role: "AXTextField", inDialog: false)
+        let result = await Jumper.jump(to: path, home: home, with: dialog)
+        XCTAssertEqual(result, .done)
+        XCTAssertEqual(dialog.events.filter { $0 == .returnKey }.count, 1)
+    }
+
+    func testChoosingCanBeLeftOff() async {
+        let dialog = FakeDialog()
+        let result = await Jumper.jump(to: path, home: home, completesSelection: false, with: dialog)
+        XCTAssertEqual(result, .done)
+        XCTAssertEqual(dialog.events, [.goToFolder, .set(path + "/", in: "go"), .returnKey])
     }
 }

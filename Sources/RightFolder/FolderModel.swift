@@ -66,6 +66,15 @@ final class FolderModel: ObservableObject {
     @Published private(set) var pathQuery: PathQuery?
     @Published private(set) var pathResults: [FolderEntry] = []
     @Published private(set) var searchSelection = 0
+    /// The row ↑/↓ last picked in the panel's list, which the list shows highlighted. Nil means
+    /// the first folder on screen is highlighted until a key says otherwise.
+    @Published private(set) var listSelection: String?
+    /// Goes up each time ↑/↓ moves the highlight, so the panel scrolls to it. Quick keys don't
+    /// touch it: picking a folder with a key must never scroll the list.
+    @Published private(set) var listReveal = 0
+    /// The list's rows the panel can see right now, in the order it shows them. The panel reports
+    /// them as the list scrolls; the quick keys stand for these, not for rows scrolled out of view.
+    @Published private(set) var visibleListPaths: [String] = []
     /// The folder a jump is on its way to.
     @Published private(set) var jumping: String?
     /// What went wrong with the last jump, shown in the panel until the next one.
@@ -162,12 +171,15 @@ final class FolderModel: ObservableObject {
     /// How many rows the panel is showing: search results, or folders found by path.
     var rowCount: Int { searchMode == .path ? pathResults.count : searchResults.count }
 
-    /// The paths the nine quick keys pick, in the order the panel lists them. Folders it can't go to
-    /// are left out, so a greyed-out one doesn't use up a key.
+    /// The paths the nine quick keys pick, in the order the panel lists them. In the list, that's
+    /// the folders on screen, so scrolling to other rows moves the keys with them. Folders it
+    /// can't go to are left out, so a greyed-out one doesn't use up a key.
     var quickPaths: [String] {
         if searchMode == .path { return pathResults.map(\.path) }
         if searchActive { return searchResults.filter { $0.entry.availability.canJump }.map(\.path) }
-        return list.cycle
+        // Before the panel has reported its rows (no view yet), fall back to the top of the list.
+        guard !visibleListPaths.isEmpty else { return Array(list.cycle.prefix(QuickKeys.count)) }
+        return visibleListPaths.filter { path in list.entry(path)?.availability.canJump == true }
     }
 
     /// Which key picks which folder right now.
@@ -194,6 +206,11 @@ final class FolderModel: ObservableObject {
             searchResults = FolderSearch.rank(query: searchText, in: searchPool)
         }
         searchSelection = rowCount == 0 ? 0 : min(searchSelection, rowCount - 1)
+    }
+
+    /// ↑/↓ in the panel: through the matches while searching, through the folders otherwise.
+    func moveSelection(by offset: Int) {
+        if searchActive { moveSearchSelection(by: offset) } else { moveListSelection(by: offset) }
     }
 
     func moveSearchSelection(by offset: Int) {
@@ -235,7 +252,8 @@ final class FolderModel: ObservableObject {
     /// The chosen result goes through the very same `jump(to:)` as a click or the shortcut. With no
     /// path it uses the keyboard selection (Return); a click passes its own path so it jumps to the
     /// row that was clicked, not whichever one happened to be highlighted. While a path is typed, a
-    /// folder named in full wins over the list, so Return goes where the text says.
+    /// folder named in full wins over the list, so Return goes where the text says. In the plain
+    /// list it goes to the highlighted row, the first one on screen until ↑/↓ says otherwise.
     func chooseSearchResult(path clicked: String? = nil) async {
         guard showsPanel, jumping == nil else { return }
         let path: String
@@ -244,8 +262,10 @@ final class FolderModel: ObservableObject {
             let named = typed.flatMap { system.checker.isFolder($0) ? $0 : nil }
             let highlighted = searchSelection < pathResults.count ? pathResults[searchSelection].path : nil
             path = clicked ?? named ?? highlighted ?? ""
-        } else {
+        } else if searchActive {
             path = clicked ?? (searchSelection < searchResults.count ? searchResults[searchSelection].path : "")
+        } else {
+            path = clicked ?? selectedListPath ?? ""
         }
         guard !path.isEmpty else { return }
         await jump(to: path)
@@ -262,6 +282,7 @@ final class FolderModel: ObservableObject {
         cycler.reset()
         message = nil
         clearSearch()
+        clearListSelection()
         refresh()
         // The folders open in Finder when a dialog appears are where you actually work, so they
         // all feed the frecent history — not just the front one, and beyond the panel's display cap.
@@ -283,6 +304,7 @@ final class FolderModel: ObservableObject {
         message = nil
         cycler.reset()
         clearSearch()
+        clearListSelection()
     }
 
     /// Escape in the panel: put it away and give the dialog its keyboard back. The next dialog, or
@@ -290,6 +312,14 @@ final class FolderModel: ObservableObject {
     func dismiss() {
         dismissed = true
         clearSearch()
+        clearListSelection()
+    }
+
+    /// A new dialog starts from the top of the list, with nothing chosen but the first row.
+    private func clearListSelection() {
+        listSelection = nil
+        listReveal = 0
+        visibleListPaths = []
     }
 
     private func clearSearch() {
@@ -311,6 +341,8 @@ final class FolderModel: ObservableObject {
             message = GoTo.Failure.unavailable.message
             return
         }
+        // The row you picked stays highlighted, so the panel shows where the dialog went.
+        if list.cycle.contains(path) { listSelection = path }
         // If the search box has the keyboard, give it back to the dialog before sending any keys.
         yieldKeyboard()
         jumping = path
@@ -441,5 +473,35 @@ final class FolderModel: ObservableObject {
     func setExcluded(_ bundleID: String, _ excluded: Bool) {
         if excluded { excludedApps.insert(bundleID) } else { excludedApps.remove(bundleID) }
         preferences.excludedApps = excludedApps
+    }
+}
+
+// MARK: The list's highlight
+
+extension FolderModel {
+    /// The folder the list shows as chosen: the one ↑/↓ last moved to, or the first one on screen.
+    var selectedListPath: String? {
+        let paths = list.cycle
+        guard !paths.isEmpty else { return nil }
+        if let listSelection, paths.contains(listSelection) { return listSelection }
+        return visibleListPaths.first { paths.contains($0) } ?? paths.first
+    }
+
+    /// Told by the panel which rows it can see, as it scrolls. The quick keys follow the screen.
+    func setVisibleListPaths(_ paths: [String]) {
+        guard paths != visibleListPaths else { return }
+        visibleListPaths = paths
+    }
+
+    /// ↑/↓ through the list's folders. The panel scrolls to keep the highlight in view, which is
+    /// the arrow keys' job; a quick key picks without scrolling.
+    func moveListSelection(by offset: Int) {
+        let paths = list.cycle
+        guard !paths.isEmpty else { return }
+        let current = selectedListPath.flatMap { paths.firstIndex(of: $0) } ?? 0
+        let next = min(max(current + offset, 0), paths.count - 1)
+        guard paths[next] != listSelection else { return }
+        listSelection = paths[next]
+        listReveal += 1
     }
 }

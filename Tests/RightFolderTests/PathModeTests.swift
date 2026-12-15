@@ -201,6 +201,71 @@ final class PathModeTests: XCTestCase {
         XCTAssertEqual(JumpView.visibleRows, 9, "one row for each quick key, and the rest scrolls")
     }
 
+    // MARK: The rows on screen, the highlight and Return
+
+    func testTheQuickKeysFollowTheRowsOnScreen() {
+        let model = Gallery.model()
+        let cycle = model.list.cycle
+        // Scrolled to the middle of the list: the keys stand for those rows, not the first nine.
+        model.setVisibleListPaths([cycle[2], cycle[3]])
+        XCTAssertEqual(model.quickKeys[cycle[2]], "a")
+        XCTAssertEqual(model.quickKeys[cycle[3]], "s")
+        XCTAssertNil(model.quickKeys[cycle[0]], "a row scrolled out of view has no key")
+    }
+
+    func testTheQuickKeysStartAtTheTopUntilThePanelSaysOtherwise() {
+        let model = Gallery.model()
+        XCTAssertEqual(model.quickKeys[model.list.cycle[0]], "a")
+    }
+
+    func testTheArrowsMoveTheHighlightThroughTheList() {
+        let model = Gallery.model()
+        let cycle = model.list.cycle
+        XCTAssertEqual(model.selectedListPath, cycle[0], "the first row is highlighted to begin with")
+        model.moveSelection(by: 1)
+        XCTAssertEqual(model.selectedListPath, cycle[1])
+        model.moveSelection(by: -1)
+        XCTAssertEqual(model.selectedListPath, cycle[0])
+        model.moveSelection(by: -1)
+        XCTAssertEqual(model.selectedListPath, cycle[0], "it stops at the top")
+        XCTAssertEqual(model.listReveal, 2, "the panel scrolls for each move that actually happened")
+    }
+
+    func testReturnGoesToTheHighlightedRow() async {
+        let jumps = RecordedJumps()
+        let model = Gallery.model(jumps: jumps)
+        model.moveSelection(by: 2)
+        await model.chooseSearchResult()
+        XCTAssertEqual(jumps.paths, [model.list.cycle[2]])
+    }
+
+    func testReturnGoesToTheFirstRowOnScreen() async {
+        let jumps = RecordedJumps()
+        let model = Gallery.model(jumps: jumps)
+        let cycle = model.list.cycle
+        model.setVisibleListPaths([cycle[3], cycle[4]])
+        await model.chooseSearchResult()
+        XCTAssertEqual(jumps.paths, [cycle[3]])
+    }
+
+    func testAQuickKeyHighlightsTheRowItPicksWithoutScrolling() async {
+        let jumps = RecordedJumps()
+        let model = Gallery.model(jumps: jumps)
+        let cycle = model.list.cycle
+        await model.quickJump("s")
+        XCTAssertEqual(model.listSelection, cycle[1], "the picked row is left highlighted")
+        XCTAssertEqual(model.listReveal, 0, "picking with a key never scrolls the list")
+    }
+
+    func testANewDialogStartsFromTheTopAgain() {
+        let model = Gallery.model()
+        model.moveSelection(by: 2)
+        XCTAssertEqual(model.listSelection, model.list.cycle[2])
+        model.dialogOpened(FolderModel.Dialog(kind: .open, appName: "Inkpad", bundleID: "com.example.inkpad", id: 2))
+        XCTAssertNil(model.listSelection)
+        XCTAssertEqual(model.selectedListPath, model.list.cycle.first)
+    }
+
     func testTestsNeverWriteToARealZoxide() {
         // The model says nothing about zoxide unless the app wires one up.
         let model = Gallery.model()

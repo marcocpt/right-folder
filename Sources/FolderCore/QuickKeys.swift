@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 
 /// The nine keys ⌃A ⌃S ⌃D ⌃F ⌃G ⌃H ⌃J ⌃K ⌃L: one for each of the first nine folders the panel lists,
@@ -24,6 +25,17 @@ public enum QuickKeys {
             keys[path] = letter
         }
         return keys
+    }
+
+    /// The paths whose rows are on screen, given the list's rows top to bottom and where each is
+    /// drawn in the list's scrolling coordinates. A list longer than the panel scrolls, and the
+    /// keys must stand for what's on screen, so scrolling changes which folders they pick — and
+    /// picking one never scrolls the list itself.
+    public static func onScreen(_ paths: [String], frames: [String: CGRect], viewport: CGRect) -> [String] {
+        paths.filter { path in
+            guard let frame = frames[path] else { return false }
+            return frame.intersects(viewport)
+        }
     }
 
     /// The key that types `typed`, if it's one of the nine. Case doesn't matter, so a shifted key

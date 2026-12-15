@@ -184,6 +184,11 @@ struct JumpView: View {
     static let rowHeight: CGFloat = 40
     /// A section title and the space around it.
     static let sectionHeight: CGFloat = 23
+    /// The list's own scrolling coordinates, for working out which rows are on screen.
+    private static let listSpace = "right-folder-list"
+
+    /// Where each row is drawn in the list, as it scrolls.
+    @State private var rowFrames: [String: CGRect] = [:]
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -194,16 +199,7 @@ struct JumpView: View {
             } else if model.list.isEmpty {
                 empty
             } else {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 2) {
-                        section(.finder, model.list.finder)
-                        section(.favorite, model.list.favorites)
-                        section(.recent, model.list.recents)
-                    }
-                    .padding(.horizontal, 6)
-                    .padding(.bottom, 6)
-                }
-                .frame(maxHeight: viewport(rows: model.list.all.count, sections: filledSections))
+                list
             }
             if let message = model.message {
                 Label(message, systemImage: "exclamationmark.triangle.fill")
@@ -233,6 +229,45 @@ struct JumpView: View {
     /// How many of the three section titles the panel is showing.
     private var filledSections: Int {
         [model.list.finder, model.list.favorites, model.list.recents].filter { !$0.isEmpty }.count
+    }
+
+    /// The folders, scrolling when there are more than fit. The quick keys and the highlight follow
+    /// what's on screen: scrolling to other rows moves the keys with them, and picking one never
+    /// scrolls the list.
+    private var list: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 2) {
+                    section(.finder, model.list.finder)
+                    section(.favorite, model.list.favorites)
+                    section(.recent, model.list.recents)
+                }
+                .padding(.horizontal, 6)
+                .padding(.bottom, 6)
+            }
+            .coordinateSpace(name: Self.listSpace)
+            .frame(maxHeight: viewport(rows: model.list.all.count, sections: filledSections))
+            .onPreferenceChange(ListRowFramesKey.self) { frames in
+                rowFrames = frames
+                reportOnScreenRows()
+            }
+            .applyListRevealChange(on: model.listReveal) { _ in
+                // ↑/↓ moved the highlight: bring the row into view. Quick keys never come here,
+                // which is what keeps them from scrolling the list.
+                if let path = model.listSelection { proxy.scrollTo(path, anchor: .center) }
+            }
+        }
+    }
+
+    /// Tells the model which rows are on screen, so the quick keys stand for them. The window is
+    /// the height the list is capped at: a shorter list shows every row, and a longer one scrolls
+    /// inside it.
+    private func reportOnScreenRows() {
+        guard !rowFrames.isEmpty else { return }
+        let height = viewport(rows: model.list.all.count, sections: filledSections)
+        let viewport = CGRect(x: 0, y: 0, width: Self.width, height: height)
+        let paths = QuickKeys.onScreen(model.list.all.map(\.path), frames: rowFrames, viewport: viewport)
+        assumeMainActor { model.setVisibleListPaths(paths) }
     }
 
     private var header: some View {
@@ -287,7 +322,7 @@ struct JumpView: View {
         SearchInputField(
             text: Binding(get: { model.searchText }, set: { model.setSearch($0) }),
             onSubmit: { Task { await model.chooseSearchResult() } },
-            move: { model.moveSearchSelection(by: $0) },
+            move: { model.moveSelection(by: $0) },
             complete: { model.tabComplete(backwards: $0) },
             quick: { quick($0) },
             escape: { dismiss() }
@@ -431,7 +466,12 @@ struct JumpView: View {
                 .padding(.top, 6)
                 .padding(.bottom, 1)
             ForEach(entries) { entry in
-                folderRow(entry, key: model.quickKeys[entry.path])
+                folderRow(entry, key: model.quickKeys[entry.path], selected: entry.path == model.selectedListPath)
+                    .id(entry.path)
+                    .background(GeometryReader { geometry in
+                        let frame = geometry.frame(in: .named(Self.listSpace))
+                        Color.clear.preference(key: ListRowFramesKey.self, value: [entry.path: frame])
+                    })
             }
         }
     }
@@ -505,6 +545,33 @@ final class JumpWindow: NSPanel {
         }
         if let letter = QuickKeys.letter(for: event), quickKey?(letter) == true { return }
         super.keyDown(with: event)
+    }
+}
+
+/// Where each list row is drawn, in the list's own scrolling coordinates.
+private struct ListRowFramesKey: PreferenceKey {
+    static var defaultValue: [String: CGRect] = [:]
+    static func reduce(value: inout [String: CGRect], nextValue: () -> [String: CGRect]) {
+        value.merge(nextValue(), uniquingKeysWith: { _, latest in latest })
+    }
+}
+
+/// Fires when ↑/↓ moved the list's highlight, bridging the macOS 13 and 14 `onChange` signatures.
+struct ListRevealChange: ViewModifier {
+    let reveal: Int
+    let action: @MainActor (Int) -> Void
+    func body(content: Content) -> some View {
+        if #available(macOS 14, *) {
+            content.onChange(of: reveal) { _, new in action(new) }
+        } else {
+            content.onChange(of: reveal) { new in action(new) }
+        }
+    }
+}
+
+extension View {
+    func applyListRevealChange(on reveal: Int, action: @escaping @MainActor (Int) -> Void) -> some View {
+        modifier(ListRevealChange(reveal: reveal, action: action))
     }
 }
 
